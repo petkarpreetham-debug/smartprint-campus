@@ -1,625 +1,545 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SmartPrint Ultimate — Shopkeeper Command Center</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --primary: #4f46e5;
-      --primary-2: #7c3aed;
-      --emerald: #059669;
-      --rose: #e11d48;
-      --amber: #d97706;
-      --ink: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: #f1f5f9;
-      color: var(--ink);
-    }
-    .topbar {
-      background: linear-gradient(120deg, #0f172a 0%, #1e1b4b 60%, #312e81 100%);
-      color: #fff; padding: 15px 26px;
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
-      position: sticky; top: 0; z-index: 50;
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.3);
-    }
-    .container { max-width: 1380px; margin: 22px auto; padding: 0 18px 50px; }
-    .card {
-      background: #fff; border-radius: 18px; padding: 22px; margin-bottom: 18px;
-      border: 1px solid var(--border); box-shadow: 0 8px 26px rgba(15,23,42,0.04);
-    }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .kpi {
-      background: #fff; border-radius: 16px; padding: 18px; border: 1px solid var(--border);
-      box-shadow: 0 4px 14px rgba(15,23,42,0.03);
-    }
-    .kpi .label { font-size: 11.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-    .kpi .val { font-size: 28px; font-weight: 800; margin-top: 6px; }
-    .tabs {
-      display: inline-flex; gap: 6px; background: #e2e8f0; padding: 5px;
-      border-radius: 14px; margin-bottom: 18px; flex-wrap: wrap;
-    }
-    .tab-btn {
-      padding: 10px 16px; border-radius: 10px; border: none; background: transparent;
-      font-weight: 700; font-size: 13.5px; color: #475569; cursor: pointer; transition: all 0.2s;
-    }
-    .tab-btn.active { background: #0f172a; color: #fff; box-shadow: 0 4px 12px rgba(15,23,42,0.25); }
-    .search-bar {
-      display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px;
-      background: #f8fafc; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
-    }
-    .search-input {
-      flex: 1; min-width: 240px; padding: 10px 14px; border: 1.5px solid var(--border);
-      border-radius: 10px; font-size: 14px; font-family: inherit; outline: none; background: #fff;
-    }
-    .search-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,0.12); }
-    .btn {
-      padding: 8px 14px; border: none; border-radius: 10px; font-weight: 700;
-      font-size: 13px; font-family: inherit; cursor: pointer; transition: opacity 0.15s, transform 0.1s;
-    }
-    .btn:hover { opacity: 0.92; }
-    .btn:active { transform: scale(0.98); }
-    .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
-    .btn-primary { background: linear-gradient(125deg, var(--primary), var(--primary-2)); color: #fff; }
-    .btn-emerald { background: linear-gradient(125deg, #059669, #0d9488); color: #fff; }
-    .btn-rose { background: var(--rose); color: #fff; }
-    .btn-amber { background: var(--amber); color: #fff; }
-    .btn-dark { background: #0f172a; color: #fff; }
-    .btn-outline { background: #fff; border: 1.5px solid var(--border); color: var(--ink); }
-    input, select { padding: 9px 11px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 13.5px; font-family: inherit; }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-    th, td { padding: 12px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); background: #f8fafc; }
-    .pill { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-block; }
-    .p-fac { background: #ede9fe; color: #5b21b6; }
-    .p-urg { background: #fef3c7; color: #92400e; }
-    .p-nor { background: #f1f5f9; color: #334155; }
-    .pc-badge { background: #dbeafe; color: #1d4ed8; padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 800; display: inline-block; margin-top: 4px; }
-    .cancelled-row { opacity: 0.6; background: #fff1f2; }
-    .low-paper { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; padding: 10px 14px; border-radius: 12px; font-weight: 700; font-size: 13.5px; }
-    .hidden { display: none !important; }
-    .toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 13px 20px; border-radius: 12px; font-weight: 600; display: none; z-index: 200; box-shadow: 0 10px 28px rgba(0,0,0,0.28); }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SmartPrint Command Center — 4-Printer Shop Console</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --cyan: #06b6d4;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --indigo: #6366f1;
+    --rose: #f43f5e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 40px; }
+  .topbar {
+    background: linear-gradient(90deg, #0f172a, #1e1b4b);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .live-pill {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #34d399;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  .wrap { max-width: 1240px; margin: 20px auto; padding: 0 16px; }
+  .login-box {
+    max-width: 420px;
+    margin: 70px auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px;
+    box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+  }
+  input, select {
+    width: 100%;
+    padding: 10px 12px;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: #fff;
+    font-size: 0.92rem;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--cyan); }
+  label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; font-weight: 700; }
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 10px 15px;
+    font-weight: 700;
+    font-size: 0.86rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.92; }
+  .btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
+  .btn-cyan { background: linear-gradient(135deg, #0284c7, #06b6d4); color: #fff; }
+  .btn-amber { background: #d97706; color: #fff; }
+  .btn-slate { background: #334155; color: #f8fafc; }
+
+  /* 4-Printer Live Rack */
+  .printer-rack {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 900px) { .printer-rack { grid-template-columns: repeat(2, 1fr); } }
+  .printer-card {
+    background: var(--panel);
+    border: 1.5px solid var(--border);
+    border-radius: 15px;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .printer-card.online { border-color: rgba(16, 185, 129, 0.55); background: linear-gradient(145deg, #111827, #064e3b33); }
+  .p-badge {
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+  }
+  .p-bw { background: #334155; color: #e2e8f0; }
+  .p-color { background: linear-gradient(90deg, #ec4899, #8b5cf6, #06b6d4); color: #fff; }
+
+  /* KPI Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+  }
+  .kpi-val { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
+  .nav-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .nav-btn {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 10px 16px;
+    border-radius: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .nav-btn.active { background: var(--indigo); color: #fff; border-color: var(--indigo); }
+  .order-row {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+  .tag {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 7px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    margin-right: 6px;
+    margin-top: 4px;
+  }
+  .tag-range { background: #1e3a8a; color: #93c5fd; }
+  .tag-spiral { background: #78350f; color: #fcd34d; }
+  .tag-lam { background: #164e63; color: #67e8f9; }
+  .tag-bw { background: #334155; color: #e2e8f0; }
+  .tag-color { background: #701a75; color: #f5d0fe; }
+  .hidden { display: none !important; }
+  .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+</style>
 </head>
 <body>
-  <div class="topbar">
-    <div style="display:flex; align-items:center; gap:12px;">
-      <strong style="font-size:20px; letter-spacing:-0.3px;">🛡️ SmartPrint Command Center</strong>
-      <span class="pill" style="background:rgba(16,185,129,0.25); color:#a7f3d0;">● LIVE SYNC</span>
-    </div>
-    <div id="topControls" class="hidden" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-      <label style="font-size:13px;">Workstation:
-        <select id="pcSelect" onchange="savePc()" style="background:#1e293b; color:#fff; border-color:#334155;">
-          <option value="PC-1">🖥️ PC-1 (Counter 1)</option>
-          <option value="PC-2">🖥️ PC-2 (Counter 2)</option>
-        </select>
-      </label>
-      <label style="font-size:13px;">Shop Status:
-        <select id="shopStatusSelect" onchange="updateStatus()" style="background:#1e293b; color:#fff; border-color:#334155;">
-          <option value="OPEN">🟢 OPEN</option>
-          <option value="BREAK">🟡 LUNCH BREAK</option>
-          <option value="CLOSED">🔴 CLOSED</option>
-        </select>
-      </label>
-      <button class="btn btn-sm btn-rose" onclick="shopLogout()">Logout</button>
+
+<div class="topbar">
+  <div style="display:flex; align-items:center; gap:12px;">
+    <svg width="38" height="38" viewBox="0 0 64 64" fill="none">
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="#4f46e5"/>
+      <rect x="14" y="22" width="36" height="20" rx="5" fill="#fff"/>
+      <circle cx="43" cy="29" r="3" fill="#10b981"/>
+      <rect x="20" y="36" width="24" height="15" rx="3" fill="#38bdf8"/>
+    </svg>
+    <div>
+      <div style="font-weight:800; font-size:1.15rem;">SmartPrint Command Center</div>
+      <div style="font-size:0.78rem; color:var(--muted);">4-Printer Direct USB Routing • Custom Page Ranges • Live Khata</div>
     </div>
   </div>
+  <div style="display:flex; align-items:center; gap:10px;">
+    <span class="live-pill"><span class="dot"></span> AUTO-SYNC (3s)</span>
+    <button id="logoutBtn" class="btn btn-slate hidden" onclick="shopLogout()">Lock Console</button>
+  </div>
+</div>
 
-  <!-- SHOPKEEPER PRIVATE LOGIN -->
-  <div id="shopLoginWrap" class="container" style="max-width:430px; margin-top:64px;">
-    <div class="card">
-      <h2 style="margin-top:0;">🔐 Shopkeeper Private Login</h2>
-      <p style="color:var(--muted); font-size:13.5px;">Authorized print shop staff only (PC-1 & PC-2). Not accessible from the Student Portal.</p>
-      <div style="display:grid; gap:12px; margin-top:16px;">
-        <input id="skUser" type="text" placeholder="Shopkeeper Username" autocomplete="username" />
-        <input id="skPass" type="password" placeholder="Shopkeeper Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doShopLogin()" />
-        <button class="btn btn-primary" style="padding:12px;" onclick="doShopLogin()">Sign In to Command Center →</button>
-      </div>
-    </div>
+<!-- LOGIN SCREEN -->
+<div id="shopLogin" class="login-box">
+  <h2 style="margin-bottom:6px;">Shopkeeper Sign In</h2>
+  <p style="color:var(--muted); font-size:0.85rem; margin-bottom:18px;">Enter your private console credentials</p>
+  <div style="margin-bottom:12px;">
+    <label>Username</label>
+    <input type="text" id="sUser" value="admin" />
+  </div>
+  <div style="margin-bottom:16px;">
+    <label>Password</label>
+    <input type="password" id="sPass" placeholder="••••••••••••" />
+  </div>
+  <button class="btn btn-emerald" style="width:100%; justify-content:center; padding:12px;" onclick="shopLogin()">Open Print Console</button>
+</div>
+
+<!-- DASHBOARD -->
+<div id="shopDash" class="wrap hidden">
+
+  <!-- LIVE 4-PRINTER RACK -->
+  <div class="printer-rack" id="printerRack"></div>
+
+  <!-- KPI METRICS -->
+  <div class="kpi-grid">
+    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PENDING QUEUE</div><div class="kpi-val" style="color:var(--amber);" id="kPending">0</div></div>
+    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PRINTING NOW</div><div class="kpi-val" style="color:var(--cyan);" id="kPrinting">0</div></div>
+    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">CASH COLLECTED TODAY</div><div class="kpi-val" style="color:var(--emerald);" id="kCash">₹0</div></div>
+    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PENDING KHATA DUES</div><div class="kpi-val" style="color:var(--rose);" id="kDues">₹0</div></div>
+    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PAPER STOCK (SHEETS)</div><div class="kpi-val" style="color:#a5b4fc;" id="kStock">2500</div></div>
   </div>
 
-  <!-- DASHBOARD -->
-  <div id="dashWrap" class="container hidden">
-    <div style="background:linear-gradient(120deg,#eef2ff,#e0e7ff); border:1px solid #c7d2fe; padding:12px 18px; border-radius:14px; margin-bottom:18px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:13.5px;">
-      <div>📱 <strong>Student Link (Share on Campus):</strong> <code id="stuLink" style="background:#fff; padding:3px 8px; border-radius:6px;">...</code></div>
-      <div>🖥️ <strong>Private Shopkeeper Link (PC-1 & PC-2):</strong> <code id="shopLink" style="background:#fff; padding:3px 8px; border-radius:6px;">...</code></div>
-    </div>
-
-    <div class="kpi-grid">
-      <div class="kpi"><div class="label">Cash Collected Today</div><div class="val" style="color:var(--emerald);">₹<span id="kCash">0</span></div></div>
-      <div class="kpi"><div class="label">New Dues Added</div><div class="val" style="color:var(--rose);">₹<span id="kNewDues">0</span></div></div>
-      <div class="kpi"><div class="label">Old Dues Recovered</div><div class="val" style="color:var(--primary);">₹<span id="kRecDues">0</span></div></div>
-      <div class="kpi"><div class="label">Completed Prints</div><div class="val"><span id="kComp">0</span></div></div>
-      <div class="kpi">
-        <div class="label">Paper Stock (Sheets)</div>
-        <div class="val" style="display:flex; align-items:center; justify-content:space-between;">
-          <span id="kPaper">500</span>
-          <button class="btn btn-sm btn-outline" onclick="addReam()">+1 Ream</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="lowPaperWarn" class="low-paper hidden" style="margin-bottom:14px;">
-      ⚠️ Low Paper Alert: Less than 100 sheets remaining! Load a new ream and click "+1 Ream".
-    </div>
-
-    <div class="tabs">
-      <button class="tab-btn active" id="tQueue" onclick="switchTab('queue')">🖨️ Live Print Queue (<span id="cntQueue">0</span>)</button>
-      <button class="tab-btn" id="tHistory" onclick="switchTab('history')">📜 Print History (<span id="cntHistory">0</span>)</button>
-      <button class="tab-btn" id="tDues" onclick="switchTab('dues')">💰 Dues & Defaulters (<span id="cntDues">0</span>)</button>
-      <button class="tab-btn" id="tReports" onclick="switchTab('reports')">⭐ Feedback</button>
-      <button class="tab-btn" id="tManage" onclick="switchTab('manage')">🎓 Faculty & Notes</button>
-      <button class="tab-btn" id="tSecurity" onclick="switchTab('security')">🔐 Credentials</button>
-    </div>
-
-    <!-- TAB: LIVE QUEUE -->
-    <div id="pQueue" class="card">
-      <div class="search-bar">
-        <input id="queueSearch" class="search-input" type="text" placeholder="🔍 Search live queue by USN, Student Name, Token # (e.g. #04), Order ID, or Filename..." oninput="renderAll()" />
-        <span style="font-size:12.5px; color:var(--muted); font-weight:600;">⚡ One-click <b>Approve & Direct Print</b> sends straight to PC printer!</span>
-      </div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Token & Priority</th><th>Student / Faculty</th><th>Files & Specs</th>
-              <th>Bill & Payment</th><th>Status</th><th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="queueBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- TAB: PRINT HISTORY -->
-    <div id="pHistory" class="card hidden">
-      <div class="search-bar">
-        <input id="historySearch" class="search-input" type="text" placeholder="🔍 Search print history by USN, Student Name, Token #, Order ID, Date, or Filename..." oninput="renderAll()" />
-        <select id="historyFilter" onchange="renderAll()" style="width:auto;">
-          <option value="all">All History</option>
-          <option value="completed">Completed Only</option>
-          <option value="unpaid">Unpaid / Added to Due</option>
-          <option value="cancelled">Cancelled / Rejected</option>
-        </select>
-      </div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Token & Date</th><th>Student / Faculty</th><th>Printed Files</th>
-              <th>Bill & Payment</th><th>Status & PC</th><th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="historyBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- TAB: DUES & DEFAULTERS -->
-    <div id="pDues" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-        <h3 style="margin:0;">Student Dues Ledger (Defaulters List)</h3>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <label style="font-size:13px; font-weight:700;">Auto-Block Credit Limit (₹):
-            <input id="creditLimitInput" type="number" min="0" style="width:85px;" />
-          </label>
-          <button class="btn btn-dark btn-sm" onclick="saveCreditLimit()">Save Limit</button>
-        </div>
-      </div>
-      <table>
-        <thead><tr><th>USN</th><th>Name</th><th>Phone & Gmail</th><th>Total Due</th><th>Record Payment (Updates Student Page Live)</th></tr></thead>
-        <tbody id="duesBody"></tbody>
-      </table>
-    </div>
-
-    <!-- TAB: FEEDBACK -->
-    <div id="pReports" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-        <h3 style="margin:0;">Student Feedback Insights</h3>
-        <div style="font-size:22px; font-weight:800; color:var(--amber);">★ <span id="avgRating">0.0</span> / 5.0</div>
-      </div>
-      <div id="feedbackList" style="display:grid; gap:10px;"></div>
-    </div>
-
-    <!-- TAB: FACULTY & NOTES -->
-    <div id="pManage" class="card hidden">
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:22px;">
-        <div>
-          <h3 style="margin-top:0;">Create Faculty Account (Priority #1)</h3>
-          <div style="display:grid; gap:8px; margin-bottom:16px;">
-            <input id="fUsn" type="text" placeholder="Faculty ID (e.g. FAC002)" />
-            <input id="fName" type="text" placeholder="Faculty Name" />
-            <input id="fEmail" type="email" placeholder="College Email" />
-            <input id="fPhone" type="text" placeholder="Phone Number" />
-            <input id="fPass" type="password" placeholder="Initial Password" />
-            <button class="btn btn-primary" onclick="createFaculty()">+ Create Faculty Account</button>
-          </div>
-          <table>
-            <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody id="facultyBody"></tbody>
-          </table>
-        </div>
-        <div>
-          <h3 style="margin-top:0;">Upload Shared Note / Lab Manual</h3>
-          <div style="display:grid; gap:8px; margin-bottom:16px;">
-            <input id="snTitle" type="text" placeholder="Document Title (e.g. DSA Lab Manual)" />
-            <input id="snSub" type="text" placeholder="Subject / Semester" />
-            <input id="snFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx" />
-            <button class="btn btn-emerald" onclick="uploadNote()">Publish to Student Hub</button>
-          </div>
-          <div id="shopNotesList" style="display:grid; gap:8px;"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB: SECURITY -->
-    <div id="pSecurity" class="card hidden" style="max-width:480px;">
-      <h3 style="margin-top:0;">🔐 Update Shopkeeper Login Credentials</h3>
-      <p style="color:var(--muted); font-size:13px;">Change your private shopkeeper username and password anytime.</p>
-      <div style="display:grid; gap:10px;">
-        <input id="secCurPass" type="password" placeholder="Current Password" />
-        <input id="secNewUser" type="text" placeholder="New Username" />
-        <input id="secNewPass" type="password" placeholder="New Password (min 4 chars)" />
-        <button class="btn btn-dark" onclick="updateCredentials()">Save New Credentials</button>
-      </div>
-    </div>
+  <!-- NAVIGATION TABS -->
+  <div class="nav-tabs">
+    <button class="nav-btn active" id="tQueue" onclick="switchTab('queue')">Live Print Queue</button>
+    <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History</button>
+    <button class="nav-btn" id="tDues" onclick="switchTab('dues')">Student Khata Ledger</button>
+    <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Credentials</button>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <!-- SEARCH BAR -->
+  <div id="searchBarWrap" style="margin-bottom:14px;">
+    <input type="text" id="searchInput" placeholder="Search by USN, Student Name, Token #, Order ID, or Filename..." oninput="renderOrders()" />
+  </div>
 
-  <script>
-    let shopToken = sessionStorage.getItem("sp_shop_token") || "";
-    let state = { settings: {}, orders: [], defaulters: [], faculty: [], shared_notes: [], feedbacks: [], daily_report: {} };
+  <!-- QUEUE & HISTORY CONTAINER -->
+  <div id="ordersTabPanel">
+    <div id="ordersList"></div>
+  </div>
 
-    document.getElementById("pcSelect").value = localStorage.getItem("sp_pc_id") || "PC-1";
+  <!-- KHATA DUES TAB -->
+  <div id="duesTabPanel" class="hidden">
+    <div id="duesList"></div>
+  </div>
 
-    function toast(msg) {
-      const t = document.getElementById("toast");
-      t.textContent = msg; t.style.display = "block";
-      setTimeout(() => { t.style.display = "none"; }, 3200);
-    }
+  <!-- SETTINGS TAB -->
+  <div id="settingsTabPanel" class="hidden" style="background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:20px;">
+    <h3 style="margin-bottom:14px; color:var(--cyan);">1. Configure 4 Printers (Routing Labels & Modes)</h3>
+    <div class="settings-grid" style="margin-bottom:20px;">
+      <div><label>Printer 1 Label</label><input id="setP1Label" /><label style="margin-top:6px;">Printer 1 Auto-Mode</label><select id="setP1Mode"><option value="bw">B&W Only</option><option value="color">Colour Only</option></select></div>
+      <div><label>Printer 2 Label</label><input id="setP2Label" /><label style="margin-top:6px;">Printer 2 Auto-Mode</label><select id="setP2Mode"><option value="bw">B&W Only</option><option value="color">Colour Only</option></select></div>
+      <div><label>Printer 3 Label</label><input id="setP3Label" /><label style="margin-top:6px;">Printer 3 Auto-Mode</label><select id="setP3Mode"><option value="bw">B&W Only</option><option value="color">Colour Only</option></select></div>
+      <div><label>Printer 4 Label</label><input id="setP4Label" /><label style="margin-top:6px;">Printer 4 Auto-Mode</label><select id="setP4Mode"><option value="bw">B&W Only</option><option value="color">Colour Only</option></select></div>
+    </div>
 
-    function authHeaders(isJson = false) {
-      const h = { "X-Shopkeeper-Token": shopToken };
-      if (isJson) h["Content-Type"] = "application/json";
-      return h;
-    }
+    <h3 style="margin-bottom:14px; color:var(--emerald);">2. Print, Spiral Binding & Lamination Rates (₹)</h3>
+    <div class="settings-grid" style="margin-bottom:20px;">
+      <div><label>B&W Single-Sided (₹/pg)</label><input type="number" step="0.5" id="setBwS" /></div>
+      <div><label>B&W Double-Sided (₹/sheet)</label><input type="number" step="0.5" id="setBwD" /></div>
+      <div><label>Colour Single-Sided (₹/pg)</label><input type="number" step="0.5" id="setColS" /></div>
+      <div><label>Colour Double-Sided (₹/sheet)</label><input type="number" step="0.5" id="setColD" /></div>
+      <div><label>Spiral Binding Rate (₹/copy)</label><input type="number" step="1" id="setSpiral" /></div>
+      <div><label>Lamination Rate (₹/copy)</label><input type="number" step="1" id="setLam" /></div>
+      <div><label>Paper Stock (Sheets)</label><input type="number" id="setStock" /></div>
+    </div>
 
-    function savePc() {
-      localStorage.setItem("sp_pc_id", document.getElementById("pcSelect").value);
-      toast(`Workstation set to ${document.getElementById("pcSelect").value}`);
-      renderAll();
-    }
+    <h3 style="margin-bottom:14px; color:var(--amber);">3. Private Shopkeeper Login Credentials</h3>
+    <div class="settings-grid" style="margin-bottom:18px;">
+      <div><label>Shopkeeper Username</label><input type="text" id="setShopUser" /></div>
+      <div><label>New Password (leave blank to keep current)</label><input type="password" id="setShopPass" placeholder="Enter new password" /></div>
+    </div>
 
-    async function doShopLogin() {
-      const res = await fetch("/api/shopkeeper/login", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: document.getElementById("skUser").value.trim(), password: document.getElementById("skPass").value })
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) return toast(d.detail || "Invalid credentials");
-      shopToken = d.token;
-      sessionStorage.setItem("sp_shop_token", shopToken);
-      document.getElementById("skPass").value = "";
-      showDashboard();
-    }
+    <button class="btn btn-emerald" onclick="saveSettings()">Save All Settings</button>
+  </div>
+</div>
 
-    async function shopLogout() {
-      await fetch("/api/shopkeeper/logout", { method: "POST", headers: authHeaders() }).catch(() => {});
-      sessionStorage.removeItem("sp_shop_token");
-      shopToken = "";
-      document.getElementById("dashWrap").classList.add("hidden");
-      document.getElementById("topControls").classList.add("hidden");
-      document.getElementById("shopLoginWrap").classList.remove("hidden");
-    }
+<script>
+let activeTab = 'queue';
+let stateData = null;
+let selectedPrinters = {};
+let settingsLoaded = false;
 
-    async function showDashboard() {
-      const infoRes = await fetch("/api/shopkeeper/info", { headers: authHeaders() });
-      if (infoRes.status === 401) return shopLogout();
-      const d = await infoRes.json();
-      document.getElementById("stuLink").textContent = d.student_url;
-      document.getElementById("shopLink").textContent = d.shopkeeper_url;
-      document.getElementById("shopLoginWrap").classList.add("hidden");
-      document.getElementById("dashWrap").classList.remove("hidden");
-      document.getElementById("topControls").classList.remove("hidden");
-      renderAll();
-    }
+async function shopLogin() {
+  const username = document.getElementById('sUser').value.trim();
+  const password = document.getElementById('sPass').value.trim();
+  const res = await fetch('/api/shopkeeper/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json();
+  if (!data.ok) return alert(data.error || 'Wrong credentials');
+  sessionStorage.setItem('sp_shop_auth', '1');
+  openDashboard();
+}
 
-    function switchTab(t) {
-      ["queue", "history", "dues", "reports", "manage", "security"].forEach(x => {
-        const cap = x[0].toUpperCase() + x.slice(1);
-        document.getElementById("p" + cap).classList.toggle("hidden", x !== t);
-        document.getElementById("t" + cap).classList.toggle("active", x === t);
-      });
-    }
+function shopLogout() {
+  sessionStorage.removeItem('sp_shop_auth');
+  location.reload();
+}
 
-    async function postAction(url, body = null) {
-      const opts = { method: "POST", headers: authHeaders(Boolean(body)) };
-      if (body) opts.body = JSON.stringify(body);
-      const res = await fetch(url, opts);
-      if (res.status === 401) { toast("Session expired. Please log in again."); shopLogout(); return false; }
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) toast(d.detail || "Action failed");
-      return res.ok;
-    }
+function openDashboard() {
+  document.getElementById('shopLogin').classList.add('hidden');
+  document.getElementById('shopDash').classList.remove('hidden');
+  document.getElementById('logoutBtn').classList.remove('hidden');
+  loadState();
+  setInterval(loadState, 3000);
+}
 
-    async function approveAndDirectPrint(orderId) {
-      const pc = document.getElementById("pcSelect").value;
-      if (await postAction(`/api/orders/${orderId}/approve-print`, { pc_id: pc })) {
-        toast(`Approved! Sent directly to ${pc} printer automatically.`);
-      }
-    }
+function switchTab(tab) {
+  activeTab = tab;
+  ['queue', 'history', 'dues', 'settings'].forEach(t => {
+    document.getElementById('t' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
+  });
+  document.getElementById('ordersTabPanel').classList.toggle('hidden', tab !== 'queue' && tab !== 'history');
+  document.getElementById('searchBarWrap').classList.toggle('hidden', tab !== 'queue' && tab !== 'history');
+  document.getElementById('duesTabPanel').classList.toggle('hidden', tab !== 'dues');
+  document.getElementById('settingsTabPanel').classList.toggle('hidden', tab !== 'settings');
+  if (stateData) renderAll();
+}
 
-    async function markOrderPaid(orderId, clearAllDues = false) {
-      if (await postAction(`/api/orders/${orderId}/mark-paid`, { clear_all_dues: clearAllDues })) {
-        toast(clearAllDues ? "Order marked paid & student's due balance cleared to ₹0!" : "Payment recorded!");
-      }
-    }
+async function loadState() {
+  const res = await fetch('/api/shopkeeper/state');
+  const data = await res.json();
+  if (!data.ok) return;
+  stateData = data;
+  renderAll();
+}
 
-    async function updateCredentials() {
-      const payload = {
-        current_password: document.getElementById("secCurPass").value,
-        new_username: document.getElementById("secNewUser").value.trim(),
-        new_password: document.getElementById("secNewPass").value
-      };
-      if (await postAction("/api/shopkeeper/credentials", payload)) {
-        document.getElementById("secCurPass").value = "";
-        document.getElementById("secNewUser").value = "";
-        document.getElementById("secNewPass").value = "";
-        toast("Shopkeeper username & password updated!");
-      }
-    }
+function renderAll() {
+  const st = stateData.stats;
+  document.getElementById('kPending').textContent = st.pending_count;
+  document.getElementById('kPrinting').textContent = st.printing_count;
+  document.getElementById('kCash').textContent = `₹${st.cash_today.toFixed(0)}`;
+  document.getElementById('kDues').textContent = `₹${st.total_unpaid_dues.toFixed(0)}`;
+  document.getElementById('kStock').textContent = st.paper_stock;
 
-    async function updateStatus() {
-      await postAction("/api/shopkeeper/settings", { shop_status: document.getElementById("shopStatusSelect").value });
-      toast("Shop status updated for all students!");
-    }
+  // Render 4-Printer Rack
+  document.getElementById('printerRack').innerHTML = stateData.printers.map(p => `
+    <div class="printer-card ${p.online ? 'online' : ''}">
+      <svg width="36" height="36" viewBox="0 0 48 48" fill="none">
+        <rect x="6" y="16" width="36" height="18" rx="4" fill="${p.online ? '#10b981' : '#334155'}"/>
+        <rect x="13" y="8" width="22" height="8" rx="2" fill="#94a3b8"/>
+        <rect x="13" y="28" width="22" height="12" rx="2" fill="#f8fafc"/>
+      </svg>
+      <div style="flex:1; min-width:0;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
+          <span style="font-weight:800; font-size:0.86rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.label}</span>
+          <span class="p-badge ${p.mode === 'color' ? 'p-color' : 'p-bw'}">${p.mode === 'color' ? 'COLOUR' : 'B&W'}</span>
+        </div>
+        <div style="font-size:0.75rem; margin-top:4px; color:${p.online ? '#34d399' : '#94a3b8'}; font-weight:700;">
+          ${p.online ? `● ONLINE (${p.pc_name})` : '○ STANDBY (Agent Off)'}
+        </div>
+      </div>
+    </div>
+  `).join('');
 
-    async function saveCreditLimit() {
-      const val = parseInt(document.getElementById("creditLimitInput").value) || 0;
-      await postAction("/api/shopkeeper/settings", { credit_limit: val });
-      toast(`Auto-block due limit set to ₹${val}`);
-    }
+  if (!settingsLoaded && stateData.settings) {
+    const s = stateData.settings;
+    document.getElementById('setP1Label').value = s.printer_1_label;
+    document.getElementById('setP1Mode').value = s.printer_1_mode;
+    document.getElementById('setP2Label').value = s.printer_2_label;
+    document.getElementById('setP2Mode').value = s.printer_2_mode;
+    document.getElementById('setP3Label').value = s.printer_3_label;
+    document.getElementById('setP3Mode').value = s.printer_3_mode;
+    document.getElementById('setP4Label').value = s.printer_4_label;
+    document.getElementById('setP4Mode').value = s.printer_4_mode;
+    document.getElementById('setBwS').value = s.bw_single_rate;
+    document.getElementById('setBwD').value = s.bw_duplex_rate;
+    document.getElementById('setColS').value = s.color_single_rate;
+    document.getElementById('setColD').value = s.color_duplex_rate;
+    document.getElementById('setSpiral').value = s.spiral_rate;
+    document.getElementById('setLam').value = s.lamination_rate;
+    document.getElementById('setStock').value = s.paper_stock;
+    document.getElementById('setShopUser').value = s.shop_user;
+    settingsLoaded = true;
+  }
 
-    async function addReam() {
-      await postAction("/api/shopkeeper/settings", { add_reams: 1 });
-      toast("Added 1 ream (+500 sheets) to inventory!");
-    }
+  renderOrders();
+  renderDues();
+}
 
-    async function payDue(usn, customAmt) {
-      const amt = customAmt || parseInt(document.getElementById(`pay-${usn}`).value) || 0;
-      if (amt <= 0) return toast("Enter valid amount");
-      if (await postAction("/api/dues/pay", { usn, amount: amt })) {
-        toast(`Recorded ₹${amt} due payment — Student page updated live!`);
-      }
-    }
+function renderOrders() {
+  if (!stateData) return;
+  const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+  const filtered = stateData.orders.filter(o => {
+    const isQueueItem = (o.status === 'pending' || o.status === 'printing');
+    if (activeTab === 'queue' && !isQueueItem) return false;
+    if (activeTab === 'history' && isQueueItem) return false;
+    if (!q) return true;
+    const hay = `${o.usn} ${o.student_name} #${o.token_num} ${o.order_id} ${(o.items||[]).map(i=>i.filename).join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
 
-    async function createFaculty() {
-      const payload = {
-        usn: fUsn.value.trim(), name: fName.value.trim(), email: fEmail.value.trim(),
-        phone: fPhone.value.trim(), password: fPass.value
-      };
-      if (await postAction("/api/shopkeeper/faculty", payload)) {
-        fUsn.value = fName.value = fEmail.value = fPhone.value = fPass.value = "";
-        toast("Faculty account created!");
-      }
-    }
+  const listEl = document.getElementById('ordersList');
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="order-row" style="text-align:center; color:var(--muted);">No orders in ${activeTab === 'queue' ? 'Live Queue' : 'History'}.</div>`;
+    return;
+  }
 
-    async function uploadNote() {
-      const f = document.getElementById("snFile").files[0];
-      if (!snTitle.value || !snSub.value || !f) return toast("Fill all note fields");
-      const qs = new URLSearchParams({ title: snTitle.value, subject: snSub.value, uploaded_by: "Print Shop", filename: f.name });
-      const res = await fetch(`/api/shared-notes?${qs.toString()}`, { method: "POST", body: f });
-      if (res.ok) { snTitle.value = snSub.value = ""; snFile.value = ""; toast("Shared note uploaded!"); }
-    }
-
-    async function deleteNote(noteId) {
-      const res = await fetch(`/api/shared-notes/${noteId}`, { method: "DELETE", headers: authHeaders() });
-      if (res.status === 401) shopLogout();
-    }
-
-    function printSlip(o) {
-      const w = window.open("", "_blank", "width=420,height=550");
-      w.document.write(`
-        <div style="font-family:monospace; padding:16px;">
-          <h2 style="margin:0;">SMARTPRINT JOB SLIP</h2>
-          <hr/>
-          <div><strong>Token:</strong> #${String(o.token_no).padStart(2,"0")} | <strong>Order:</strong> ${o.order_id}</div>
-          <div><strong>User:</strong> ${o.user_name} (${o.usn}) [${o.role.toUpperCase()}]</div>
-          <div><strong>Workstation:</strong> ${o.claimed_by || "Unassigned"}</div>
-          <hr/>
-          ${(o.files||[]).map(f => `<div style="margin-bottom:6px;"><b>${f.filename}</b><br/>Pages: ${f.page_range} (${f.selected_pages}p) | ${f.color_mode.toUpperCase()} | ${f.duplex?"Duplex":"Single"} | ${f.pages_per_sheet}-up | ${f.copies}x | Bind: ${f.binding} — ₹${f.subtotal}</div>`).join("")}
-          <hr/>
-          <div><strong>Order Bill:</strong> ₹${o.print_total + o.urgent_fee}</div>
-          <div><strong>Payment:</strong> ${o.payment_status}</div>
-        </div>`);
-      w.print();
-    }
-
-    function matchesSearch(o, q) {
-      if (!q) return true;
-      const needle = q.toLowerCase().replace(/^#/, "");
-      const tok = String(o.token_no).padStart(2, "0");
-      const filesStr = (o.files || []).map(f => f.filename).join(" ").toLowerCase();
-      return (
-        (o.usn || "").toLowerCase().includes(needle) ||
-        (o.user_name || "").toLowerCase().includes(needle) ||
-        (o.order_id || "").toLowerCase().includes(needle) ||
-        (o.order_date || "").toLowerCase().includes(needle) ||
-        tok.includes(needle) ||
-        String(o.token_no) === needle ||
-        filesStr.includes(needle)
-      );
-    }
-
-    function buildOrderRow(o, pc, isHistory) {
-      const isCancelled = o.status === "cancelled_by_student" || o.status === "rejected";
-      const pCls = o.priority_rank === 1 ? "p-fac" : o.priority_rank === 2 ? "p-urg" : "p-nor";
-      const bill = o.print_total + o.urgent_fee;
-      const curDue = Number(o.current_user_due || 0);
-      const isPaid = o.payment_status === "paid_cash" || o.payment_status === "paid_demo";
-      const isDueOrder = o.payment_status === "added_to_due" || o.payment_status === "unclaimed_due";
-
+  listEl.innerHTML = filtered.map(o => {
+    const chosenPrinter = selectedPrinters[o.order_id] || 'auto';
+    const itemsHtml = (o.items || []).map(it => {
+      const finTag = it.finishing === 'spiral'
+        ? `<span class="tag tag-spiral">🌀 SPIRAL BINDING</span>`
+        : (it.finishing === 'lamination'
+          ? `<span class="tag tag-lam">✨ LAMINATION</span>`
+          : (it.finishing === 'staple' ? `<span class="tag tag-bw">📎 STAPLED</span>` : ''));
       return `
-        <tr class="${isCancelled ? "cancelled-row" : ""}">
-          <td>
-            <div style="font-size:19px; font-weight:800;">#${String(o.token_no).padStart(2, "0")}</div>
-            <span class="pill ${pCls}">${o.priority_label}</span>
-            ${isHistory ? `<div style="font-size:11px; color:var(--muted); margin-top:4px;">${o.order_date}</div>` : ""}
-          </td>
-          <td>
-            <strong>${o.user_name}</strong><br/>
-            <span style="font-size:12px; color:var(--muted);">${o.usn}</span>
-            ${curDue > 0 ? `<div style="font-size:11.5px; color:var(--rose); font-weight:800; margin-top:3px;">⚠️ Active Due: ₹${curDue}</div>` : ""}
-          </td>
-          <td>
-            ${(o.files || []).map(f => `
-              <div style="margin-bottom:6px;">
-                <a href="/api/files/${f.file_id}/download" target="_blank" style="font-weight:700; color:var(--primary); text-decoration:none;">📄 ${f.filename}</a>
-                <div style="font-size:12px; color:var(--muted);">Range: ${f.page_range} (${f.selected_pages}p) • ${f.color_mode.toUpperCase()} • ${f.duplex?"Duplex":"Single"} • ${f.pages_per_sheet}/sh • ${f.copies}x • Bind: ${f.binding}</div>
-              </div>`).join("")}
-          </td>
-          <td>
-            <strong style="font-size:15px;">₹${bill}</strong> <span style="font-size:12px; color:var(--muted);">(${o.total_sheets} sh)</span><br/>
-            <span style="font-size:12px; font-weight:700; color:${isPaid ? "var(--emerald)" : isDueOrder ? "var(--rose)" : "var(--amber)"};">${o.payment_status.replace(/_/g, " ").toUpperCase()}</span>
-          </td>
-          <td>
-            <strong>${o.status.replace(/_/g, " ").toUpperCase()}</strong><br/>
-            ${o.claimed_by ? `<span class="pc-badge">${o.claimed_by}</span>` : ""}
-          </td>
-          <td style="display:flex; flex-direction:column; gap:5px; min-width:165px;">
-            ${o.status === "pending_approval" ? `
-              <button class="btn btn-emerald btn-sm" onclick="approveAndDirectPrint('${o.order_id}')">⚡ Approve & Direct Print (${pc})</button>
-              <button class="btn btn-rose btn-sm" onclick="postAction('/api/orders/${o.order_id}/reject')">✕ Reject</button>
-            ` : ""}
-            ${o.status === "printing" || o.status === "queued" ? `
-              <button class="btn btn-dark btn-sm" onclick="postAction('/api/orders/${o.order_id}/complete')">✓ Mark Print Done</button>
-            ` : ""}
-            ${!isCancelled && o.status !== "pending_approval" ? `
-              <button class="btn btn-outline btn-sm" onclick='printSlip(${JSON.stringify(o)})'>🧾 Job Slip</button>
-            ` : ""}
-            ${!isCancelled && !isPaid ? `
-              ${curDue > 0 && !isDueOrder ? `
-                <button class="btn btn-emerald btn-sm" onclick="markOrderPaid('${o.order_id}', true)">💵 Paid Bill + Clear ₹${curDue} Due</button>
-              ` : ""}
-              <button class="btn btn-primary btn-sm" onclick="markOrderPaid('${o.order_id}', false)">${isDueOrder ? "💵 Settle Due & Mark Paid" : "💵 Mark Order Paid"}</button>
-              ${!isDueOrder ? `
-                <button class="btn btn-amber btn-sm" onclick="postAction('/api/orders/${o.order_id}/add-to-due?reason=unpaid_order')">➕ Add to Due</button>
-                ${o.status === "completed" ? `<button class="btn btn-rose btn-sm" onclick="postAction('/api/orders/${o.order_id}/add-to-due?reason=unclaimed_penalty')">🚫 Mark Unclaimed</button>` : ""}
-              ` : ""}
-            ` : ""}
-          </td>
-        </tr>`;
-    }
-
-    function renderAll() {
-      if (!shopToken) return;
-      const rep = state.daily_report || {};
-      document.getElementById("kCash").textContent = rep.cash_collected || 0;
-      document.getElementById("kNewDues").textContent = rep.new_dues_added || 0;
-      document.getElementById("kRecDues").textContent = rep.dues_recovered || 0;
-      document.getElementById("kComp").textContent = rep.orders_completed || 0;
-
-      const sheets = state.settings.paper_sheets_left ?? 500;
-      document.getElementById("kPaper").textContent = sheets;
-      document.getElementById("lowPaperWarn").classList.toggle("hidden", sheets >= 100);
-      document.getElementById("shopStatusSelect").value = state.settings.shop_status || "OPEN";
-      if (document.activeElement !== document.getElementById("creditLimitInput")) {
-        document.getElementById("creditLimitInput").value = state.settings.credit_limit ?? 100;
-      }
-
-      const pc = document.getElementById("pcSelect").value;
-      const allOrders = state.orders || [];
-      const liveOrders = allOrders.filter(o => ["pending_approval", "queued", "printing"].includes(o.status));
-      const historyOrders = allOrders.filter(o => ["completed", "cancelled_by_student", "rejected"].includes(o.status)).reverse();
-
-      document.getElementById("cntQueue").textContent = liveOrders.length;
-      document.getElementById("cntHistory").textContent = historyOrders.length;
-      document.getElementById("cntDues").textContent = (state.defaulters || []).length;
-
-      // Render Live Queue with search
-      const qSearch = document.getElementById("queueSearch").value.trim();
-      const filteredLive = liveOrders.filter(o => matchesSearch(o, qSearch));
-      document.getElementById("queueBody").innerHTML = filteredLive.map(o => buildOrderRow(o, pc, false)).join("")
-        || `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:26px;">No active orders matching your search.</td></tr>`;
-
-      // Render Print History with search + filter
-      const hSearch = document.getElementById("historySearch").value.trim();
-      const hFilter = document.getElementById("historyFilter").value;
-      const filteredHist = historyOrders.filter(o => {
-        if (!matchesSearch(o, hSearch)) return false;
-        if (hFilter === "completed") return o.status === "completed";
-        if (hFilter === "unpaid") return ["pending_cash", "added_to_due", "unclaimed_due"].includes(o.payment_status) && o.status === "completed";
-        if (hFilter === "cancelled") return o.status === "cancelled_by_student" || o.status === "rejected";
-        return true;
-      });
-      document.getElementById("historyBody").innerHTML = filteredHist.map(o => buildOrderRow(o, pc, true)).join("")
-        || `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:26px;">No print history records found.</td></tr>`;
-
-      // Dues table
-      document.getElementById("duesBody").innerHTML = (state.defaulters || []).map(d => `
-        <tr>
-          <td><strong>${d.usn}</strong></td>
-          <td>${d.name}</td>
-          <td>${d.phone}<br/><span style="font-size:12px; color:var(--muted);">${d.email}</span></td>
-          <td style="font-size:17px; font-weight:800; color:var(--rose);">₹${d.due_balance}</td>
-          <td style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <input id="pay-${d.usn}" type="number" min="1" max="${d.due_balance}" placeholder="₹ Amount" style="width:95px;" />
-            <button class="btn btn-primary btn-sm" onclick="payDue('${d.usn}')">Record Partial</button>
-            <button class="btn btn-emerald btn-sm" onclick="payDue('${d.usn}', ${d.due_balance})">Mark Fully Paid</button>
-          </td>
-        </tr>`).join("") || `<tr><td colspan="5" style="text-align:center; color:var(--muted); padding:22px;">🎉 No pending student dues!</td></tr>`;
-
-      // Feedbacks
-      document.getElementById("avgRating").textContent = (state.avg_rating || 0).toFixed(1);
-      document.getElementById("feedbackList").innerHTML = (state.feedbacks || []).map(f => `
-        <div style="border:1px solid var(--border); border-radius:12px; padding:14px;">
-          <div style="display:flex; justify-content:space-between;">
-            <strong>${f.user_name} (${f.usn}) — ${f.order_id}</strong>
-            <strong style="color:var(--amber);">${"★".repeat(f.rating)}${"☆".repeat(5 - f.rating)}</strong>
+        <div style="background:#0f172a; padding:10px 12px; border-radius:10px; margin-top:8px; border:1px solid #1e293b;">
+          <div style="font-weight:700; color:#f8fafc;">📄 ${it.filename} <a href="/api/files/${it.file_id}" style="color:var(--cyan); font-size:0.78rem; margin-left:8px;">[Download]</a></div>
+          <div>
+            <span class="tag tag-range">Pages: ${it.page_range} (${it.selected_pages} pgs)</span>
+            <span class="tag ${it.color_mode==='color'?'tag-color':'tag-bw'}">${it.color_mode.toUpperCase()}</span>
+            <span class="tag tag-bw">${it.duplex ? 'Double-Sided' : 'Single-Sided'}</span>
+            <span class="tag tag-bw">${it.copies} Cop${it.copies>1?'ies':'y'}</span>
+            ${finTag}
           </div>
-          ${f.tags ? `<div style="font-size:12px; color:var(--primary); margin-top:4px;">Tags: ${f.tags}</div>` : ""}
-          ${f.comment ? `<div style="margin-top:6px; font-size:13.5px;">"${f.comment}"</div>` : ""}
-        </div>`).join("") || `<p style="color:var(--muted);">No student feedback submitted yet.</p>`;
+        </div>
+      `;
+    }).join('');
 
-      // Faculty & Notes
-      document.getElementById("facultyBody").innerHTML = (state.faculty || []).map(f => `
-        <tr>
-          <td><strong>${f.usn}</strong></td>
-          <td>${f.name}</td>
-          <td>${f.is_active ? "🟢 Active" : "🔴 Disabled"}</td>
-          <td><button class="btn btn-outline btn-sm" onclick="postAction('/api/shopkeeper/faculty/${f.usn}/toggle')">${f.is_active ? "Deactivate" : "Activate"}</button></td>
-        </tr>`).join("");
+    return `
+      <div class="order-row">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <span style="background:var(--indigo); color:#fff; font-weight:800; padding:4px 11px; border-radius:999px; font-size:0.86rem;">Token #${String(o.token_num).padStart(2,'0')}</span>
+            <strong style="margin-left:8px; font-size:1rem;">${o.student_name}</strong>
+            <span style="color:var(--cyan); font-weight:700; margin-left:6px;">(${o.usn})</span>
+            <span style="color:var(--muted); font-size:0.8rem; margin-left:8px;">${o.created_at}</span>
+          </div>
+          <div>
+            <span style="font-weight:800; font-size:1.05rem; color:${o.payment_status==='paid'?'#34d399':'#fbbf24'};">₹${Number(o.grand_total).toFixed(2)} (${o.payment_status.toUpperCase()})</span>
+          </div>
+        </div>
 
-      document.getElementById("shopNotesList").innerHTML = (state.shared_notes || []).map(n => `
-        <div style="display:flex; justify-content:space-between; align-items:center; border:1px solid var(--border); padding:10px 14px; border-radius:10px;">
-          <div><strong>${n.title}</strong> <span style="font-size:12px; color:var(--muted);">(${n.subject}, ${n.page_count}p)</span></div>
-          <button class="btn btn-rose btn-sm" onclick="deleteNote('${n.note_id}')">Delete</button>
-        </div>`).join("");
-    }
+        ${itemsHtml}
 
-    function connectSSE() {
-      const es = new EventSource("/events");
-      es.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
-        if (msg.event === "state_update") { state = msg.data; renderAll(); }
-      };
-      es.onerror = () => {
-        es.close();
-        setTimeout(connectSSE, 2500);
-      };
-    }
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px;">
+          <div style="font-size:0.82rem; color:var(--muted);">
+            Status: <b style="color:#fff; text-transform:uppercase;">${o.status}</b>
+            ${o.printed_by ? ` • Sent to <b style="color:var(--emerald);">${o.printed_by}</b>` : ''}
+            ${o.feedback_rating ? ` • Rating: <b style="color:#fbbf24;">${'★'.repeat(o.feedback_rating)}</b>` : ''}
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            ${o.status === 'pending' ? `
+              <select style="width:auto; min-width:210px;" onchange="selectedPrinters['${o.order_id}']=this.value">
+                <option value="auto" ${chosenPrinter==='auto'?'selected':''}>Auto-Route (B&W→P1/P2 | Colour→P3/P4)</option>
+                <option value="PRINTER-1" ${chosenPrinter==='PRINTER-1'?'selected':''}>Printer 1 (B&W)</option>
+                <option value="PRINTER-2" ${chosenPrinter==='PRINTER-2'?'selected':''}>Printer 2 (B&W)</option>
+                <option value="PRINTER-3" ${chosenPrinter==='PRINTER-3'?'selected':''}>Printer 3 (Colour)</option>
+                <option value="PRINTER-4" ${chosenPrinter==='PRINTER-4'?'selected':''}>Printer 4 (Colour)</option>
+              </select>
+              <button class="btn btn-emerald" onclick="approveOrder('${o.order_id}')">Approve & Direct Print</button>
+            ` : ''}
+            ${o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
+              <button class="btn btn-cyan" onclick="markPaid('${o.order_id}')">Mark Cash Paid (Clear Dues)</button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
 
-    connectSSE();
-    if (shopToken) showDashboard();
-  </script>
+function renderDues() {
+  const el = document.getElementById('duesList');
+  if (!stateData || !stateData.dues_ledger.length) {
+    el.innerHTML = '<div class="order-row" style="text-align:center; color:var(--muted);">Zero unpaid student balances!</div>';
+    return;
+  }
+  el.innerHTML = stateData.dues_ledger.map(s => `
+    <div class="order-row" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <strong>${s.full_name}</strong> <span style="color:var(--cyan);">(${s.usn})</span>
+        <div style="font-size:0.82rem; color:var(--muted);">Phone: ${s.phone || 'N/A'}</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <span style="font-size:1.1rem; font-weight:800; color:var(--rose);">₹${Number(s.pending_dues).toFixed(2)}</span>
+        <button class="btn btn-emerald" onclick="clearDues('${s.usn}')">Clear Balance</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function approveOrder(orderId) {
+  const target_printer = selectedPrinters[orderId] || 'auto';
+  await fetch('/api/orders/approve', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId, target_printer })
+  });
+  loadState();
+}
+
+async function markPaid(orderId) {
+  await fetch('/api/orders/mark-paid', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId })
+  });
+  loadState();
+}
+
+async function clearDues(usn) {
+  await fetch('/api/dues/clear', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ usn })
+  });
+  loadState();
+}
+
+async function saveSettings() {
+  const payload = {
+    printer_1_label: document.getElementById('setP1Label').value,
+    printer_1_mode: document.getElementById('setP1Mode').value,
+    printer_2_label: document.getElementById('setP2Label').value,
+    printer_2_mode: document.getElementById('setP2Mode').value,
+    printer_3_label: document.getElementById('setP3Label').value,
+    printer_3_mode: document.getElementById('setP3Mode').value,
+    printer_4_label: document.getElementById('setP4Label').value,
+    printer_4_mode: document.getElementById('setP4Mode').value,
+    bw_single_rate: document.getElementById('setBwS').value,
+    bw_duplex_rate: document.getElementById('setBwD').value,
+    color_single_rate: document.getElementById('setColS').value,
+    color_duplex_rate: document.getElementById('setColD').value,
+    spiral_rate: document.getElementById('setSpiral').value,
+    lamination_rate: document.getElementById('setLam').value,
+    paper_stock: document.getElementById('setStock').value,
+    shop_user: document.getElementById('setShopUser').value,
+    shop_pass: document.getElementById('setShopPass').value
+  };
+  await fetch('/api/shopkeeper/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  document.getElementById('setShopPass').value = '';
+  alert('Settings & 4-Printer configuration saved!');
+  loadState();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (sessionStorage.getItem('sp_shop_auth') === '1') {
+    openDashboard();
+  }
+});
+</script>
 </body>
 </html>

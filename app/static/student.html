@@ -1,903 +1,829 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SmartPrint — Campus Print Portal</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --primary: #4f46e5;
-      --primary-2: #7c3aed;
-      --teal: #0d9488;
-      --emerald: #059669;
-      --rose: #e11d48;
-      --amber: #d97706;
-      --ink: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --glass: rgba(255, 255, 255, 0.88);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.16) 0px, transparent 50%),
-        radial-gradient(at 100% 0%, rgba(16, 185, 129, 0.14) 0px, transparent 48%),
-        radial-gradient(at 50% 100%, rgba(139, 92, 246, 0.12) 0px, transparent 55%),
-        #f8fafc;
-      color: var(--ink);
-      min-height: 100vh;
-    }
-    .topbar {
-      background: linear-gradient(125deg, #1e1b4b 0%, #4338ca 52%, #7c3aed 100%);
-      color: #fff;
-      padding: 16px 26px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      box-shadow: 0 10px 30px rgba(49, 46, 129, 0.28);
-    }
-    .brand { display: flex; align-items: center; gap: 11px; font-size: 22px; font-weight: 800; letter-spacing: -0.4px; }
-    .brand-icon {
-      width: 38px; height: 38px; border-radius: 12px;
-      background: rgba(255,255,255,0.18); backdrop-filter: blur(8px);
-      display: grid; place-items: center; font-size: 20px;
-      border: 1px solid rgba(255,255,255,0.28);
-    }
-    .brand-tag {
-      font-size: 11.5px; background: rgba(255,255,255,0.18);
-      padding: 4px 10px; border-radius: 999px; font-weight: 700; letter-spacing: 0.2px;
-    }
-    .container { max-width: 1140px; margin: 24px auto; padding: 0 16px 50px; }
-    .card {
-      background: var(--glass);
-      backdrop-filter: blur(14px);
-      border-radius: 20px;
-      padding: 24px;
-      margin-bottom: 20px;
-      border: 1px solid rgba(255, 255, 255, 0.9);
-      box-shadow: 0 12px 35px rgba(15, 23, 42, 0.06);
-    }
-    .auth-wrap { max-width: 470px; margin: 44px auto; }
-    .auth-hero {
-      text-align: center;
-      margin-bottom: 20px;
-    }
-    .auth-hero h2 { margin: 8px 0 6px; font-size: 26px; font-weight: 800; letter-spacing: -0.5px; }
-    .auth-hero p { margin: 0; color: var(--muted); font-size: 14px; }
-    .tabs {
-      display: inline-flex;
-      gap: 6px;
-      background: #e2e8f0;
-      padding: 5px;
-      border-radius: 14px;
-      margin-bottom: 20px;
-      flex-wrap: wrap;
-    }
-    .tab-btn {
-      padding: 10px 18px;
-      border-radius: 10px;
-      border: none;
-      background: transparent;
-      color: #475569;
-      font-weight: 700;
-      font-size: 13.5px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-    .tab-btn.active {
-      background: linear-gradient(125deg, var(--primary), var(--primary-2));
-      color: #fff;
-      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.32);
-    }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    label.field { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 12px; }
-    input[type="text"], input[type="password"], input[type="email"], input[type="number"], select, textarea {
-      width: 100%;
-      margin-top: 6px;
-      padding: 11px 13px;
-      border: 1.5px solid var(--border);
-      border-radius: 12px;
-      font-size: 14px;
-      font-family: inherit;
-      background: #fff;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    input:focus, select:focus, textarea:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
-    }
-    .btn {
-      padding: 11px 18px;
-      border: none;
-      border-radius: 12px;
-      font-weight: 700;
-      font-size: 14px;
-      font-family: inherit;
-      cursor: pointer;
-      transition: transform 0.12s, box-shadow 0.2s, opacity 0.2s;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-    }
-    .btn:hover { opacity: 0.94; transform: translateY(-1px); }
-    .btn:active { transform: translateY(0) scale(0.98); }
-    .btn-primary { background: linear-gradient(125deg, var(--primary), var(--primary-2)); color: #fff; box-shadow: 0 6px 18px rgba(79, 70, 229, 0.28); }
-    .btn-emerald { background: linear-gradient(125deg, #059669, #0d9488); color: #fff; box-shadow: 0 6px 18px rgba(5, 150, 105, 0.25); }
-    .btn-rose { background: linear-gradient(125deg, #e11d48, #be123c); color: #fff; }
-    .btn-outline { background: #fff; color: var(--ink); border: 1.5px solid var(--border); }
-    .btn-sm { padding: 7px 12px; font-size: 12.5px; border-radius: 9px; }
-    .banner {
-      padding: 15px 20px;
-      border-radius: 16px;
-      margin-bottom: 16px;
-      font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    .banner-open { background: linear-gradient(120deg, #ecfdf5, #d1fae5); color: #065f46; border: 1px solid #6ee7b7; }
-    .banner-break { background: linear-gradient(120deg, #fffbeb, #fef3c7); color: #92400e; border: 1px solid #fcd34d; }
-    .banner-closed { background: linear-gradient(120deg, #fff1f2, #ffe4e6); color: #9f1239; border: 1px solid #fda4af; }
-    .banner-due { background: linear-gradient(120deg, #fff1f2, #fecdd3); color: #881337; border: 1.5px solid #fb7185; box-shadow: 0 6px 18px rgba(225, 29, 72, 0.12); }
-    .dropzone {
-      border: 2px dashed #818cf8;
-      background: linear-gradient(180deg, #f8faff 0%, #eef2ff 100%);
-      border-radius: 18px;
-      padding: 32px 20px;
-      text-align: center;
-      cursor: pointer;
-      transition: all 0.22s;
-      margin-bottom: 18px;
-    }
-    .dropzone:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 10px 24px rgba(79, 70, 229, 0.12); }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-    th, td { padding: 11px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
-    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); background: #f8fafc; }
-    .pill { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
-    .pill-pending { background: #fef3c7; color: #92400e; }
-    .pill-queued { background: #e0e7ff; color: #3730a3; }
-    .pill-printing { background: #dbeafe; color: #1d4ed8; animation: pulse 1.8s infinite; }
-    .pill-completed { background: #dcfce7; color: #166534; }
-    .pill-cancelled { background: #fee2e2; color: #991b1b; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
-    .token-box {
-      font-size: 22px; font-weight: 800; color: var(--primary);
-      background: linear-gradient(135deg, #eef2ff, #e0e7ff);
-      padding: 6px 14px; border-radius: 12px; border: 1px solid #c7d2fe;
-    }
-    .summary-bar {
-      background: linear-gradient(125deg, #f8fafc, #eef2ff);
-      border: 1.5px solid #c7d2fe;
-      border-radius: 16px;
-      padding: 18px 20px;
-      margin-top: 18px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
-    .order-card {
-      border: 1.5px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
-      background: #fff;
-      transition: box-shadow 0.2s;
-    }
-    .order-card:hover { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06); }
-    .note-card {
-      border: 1.5px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      background: #fff;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-    }
-    .modal-bg {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6);
-      backdrop-filter: blur(4px);
-      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
-    }
-    .modal {
-      background: #fff; border-radius: 20px; padding: 26px; max-width: 440px; width: 100%;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.28);
-    }
-    .stars { display: flex; gap: 8px; font-size: 32px; cursor: pointer; margin: 8px 0 12px; }
-    .star { color: #cbd5e1; transition: transform 0.15s; }
-    .star:hover { transform: scale(1.15); }
-    .star.on { color: #f59e0b; }
-    .tag-chip {
-      display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1.5px solid var(--border);
-      font-size: 12px; font-weight: 600; cursor: pointer; margin: 3px; background: #fff;
-    }
-    .tag-chip.sel { background: #eef2ff; border-color: var(--primary); color: var(--primary); }
-    .toast {
-      position: fixed; bottom: 22px; right: 22px; background: #0f172a; color: #fff;
-      padding: 13px 20px; border-radius: 14px; font-weight: 600; font-size: 14px;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.3); display: none; z-index: 200; max-width: 380px;
-    }
-    .hidden { display: none !important; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SmartPrint Campus — Instant Smart Printing</title>
+<style>
+  :root {
+    --bg1: #0f172a;
+    --bg2: #1e1b4b;
+    --card: rgba(255, 255, 255, 0.96);
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #4f46e5;
+    --primary-hover: #4338ca;
+    --accent: #06b6d4;
+    --success: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --border: #e2e8f0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(circle at top left, #312e81 0%, #0f172a 48%, #090d16 100%);
+    color: var(--text);
+    padding-bottom: 50px;
+  }
+  .hero-banner {
+    background: linear-gradient(135deg, rgba(79,70,229,0.28), rgba(6,182,212,0.2));
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(14px);
+    padding: 18px 20px;
+    color: #fff;
+  }
+  .hero-inner {
+    max-width: 1040px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand-wrap { display: flex; align-items: center; gap: 14px; }
+  .brand-title { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .brand-badge {
+    background: linear-gradient(135deg, #06b6d4, #3b82f6);
+    font-size: 0.7rem;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .brand-sub { font-size: 0.85rem; color: #cbd5e1; margin-top: 2px; }
+  .container { max-width: 1040px; margin: 24px auto; padding: 0 16px; }
+  .glass-card {
+    background: var(--card);
+    border-radius: 20px;
+    padding: 26px;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255,255,255,0.6);
+    margin-bottom: 22px;
+  }
+  .auth-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 28px;
+    align-items: center;
+  }
+  @media (max-width: 820px) { .auth-grid { grid-template-columns: 1fr; } }
+  .graphic-panel {
+    background: linear-gradient(145deg, #eef2ff, #e0f2fe);
+    border-radius: 18px;
+    padding: 24px;
+    border: 1px solid #c7d2fe;
+    text-align: center;
+  }
+  .feature-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 16px;
+  }
+  .f-pill {
+    background: #fff;
+    color: #3730a3;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 999px;
+    box-shadow: 0 2px 6px rgba(79,70,229,0.12);
+  }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; background: #f1f5f9; padding: 5px; border-radius: 12px; }
+  .tab-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .tab-btn.active { background: #fff; color: var(--primary); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+  .form-group { margin-bottom: 14px; }
+  label { display: block; font-size: 0.82rem; font-weight: 700; color: #334155; margin-bottom: 5px; }
+  input, select {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1.5px solid var(--border);
+    border-radius: 11px;
+    font-size: 0.95rem;
+    outline: none;
+    transition: border 0.2s;
+  }
+  input:focus, select:focus { border-color: var(--primary); }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: transform 0.12s, background 0.2s;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { background: linear-gradient(135deg, #4f46e5, #6366f1); color: #fff; width: 100%; }
+  .btn-primary:hover { background: linear-gradient(135deg, #4338ca, #4f46e5); }
+  .btn-success { background: linear-gradient(135deg, #059669, #10b981); color: #fff; width: 100%; font-size: 1.05rem; padding: 14px; }
+  .btn-outline { background: #f8fafc; border: 1.5px solid #cbd5e1; color: #334155; }
+  .btn-danger { background: #fee2e2; color: #b91c1c; padding: 7px 12px; font-size: 0.82rem; }
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 16px;
+    padding: 14px 18px;
+    color: #fff;
+    margin-bottom: 20px;
+  }
+  .dues-pill {
+    background: rgba(239, 68, 68, 0.22);
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: 800;
+    font-size: 0.9rem;
+  }
+  .dues-pill.clear {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(52, 211, 153, 0.5);
+    color: #a7f3d0;
+  }
+  .dropzone {
+    border: 2.5px dashed #818cf8;
+    background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+    border-radius: 18px;
+    padding: 28px 18px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .dropzone:hover { border-color: #4f46e5; background: #e0e7ff; }
+  .doc-item {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 18px;
+    margin-top: 16px;
+    background: #ffffff;
+    box-shadow: 0 4px 14px rgba(15,23,42,0.05);
+  }
+  .doc-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #f1f5f9;
+    margin-bottom: 14px;
+  }
+  .doc-title { font-weight: 800; color: #1e293b; font-size: 1rem; word-break: break-all; }
+  .doc-meta { font-size: 0.8rem; color: #64748b; }
+  .config-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+  }
+  .finishing-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+  }
+  @media (max-width: 720px) { .finishing-grid { grid-template-columns: repeat(2, 1fr); } }
+  .finish-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 13px;
+    padding: 10px 8px;
+    text-align: center;
+    cursor: pointer;
+    background: #f8fafc;
+    transition: all 0.18s;
+  }
+  .finish-card.selected {
+    border-color: #4f46e5;
+    background: #eef2ff;
+    box-shadow: 0 4px 12px rgba(79,70,229,0.16);
+  }
+  .finish-name { font-weight: 800; font-size: 0.83rem; color: #1e293b; margin-top: 4px; }
+  .finish-price { font-size: 0.76rem; color: #4f46e5; font-weight: 700; }
+  .summary-box {
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    color: #fff;
+    border-radius: 16px;
+    padding: 20px;
+    margin-top: 20px;
+  }
+  .sum-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.94rem; color: #cbd5e1; }
+  .sum-total {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: #38bdf8;
+    border-top: 1px solid rgba(255,255,255,0.15);
+    padding-top: 12px;
+    margin-top: 10px;
+  }
+  .order-card {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+    background: #f8fafc;
+  }
+  .token-badge {
+    background: #4f46e5;
+    color: #fff;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.9rem;
+  }
+  .status-pill {
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+  .st-pending { background: #fef3c7; color: #92400e; }
+  .st-printing { background: #dbeafe; color: #1e40af; }
+  .st-completed { background: #d1fae5; color: #065f46; }
+  .st-cancelled { background: #fee2e2; color: #991b1b; }
+  .hidden { display: none !important; }
+  .alert { padding: 11px 14px; border-radius: 10px; font-size: 0.88rem; font-weight: 600; margin-bottom: 12px; }
+  .alert-info { background: #e0f2fe; color: #075985; }
+  .alert-err { background: #fee2e2; color: #991b1b; }
+</style>
 </head>
 <body>
-  <div class="topbar">
-    <div class="brand">
-      <div class="brand-icon">🖨️</div>
-      <div>SmartPrint</div>
-      <span class="brand-tag">Campus Print Portal</span>
-    </div>
-    <div id="userHeader" class="hidden" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-      <span class="pill" style="background:rgba(16,185,129,0.25); color:#a7f3d0;">● Live Sync</span>
-      <span id="profileBadge" style="font-weight:700; font-size:13.5px;"></span>
-      <button class="btn btn-sm" style="background:rgba(255,255,255,0.18); color:#fff;" onclick="logout()">Logout</button>
-    </div>
-  </div>
 
-  <!-- AUTH SCREEN -->
-  <div id="authSection" class="container auth-wrap">
-    <div class="card">
-      <div class="auth-hero">
-        <div style="font-size:40px;">✨</div>
-        <h2>Welcome to SmartPrint</h2>
-        <p>Upload PDFs from anywhere on campus & skip the print shop queue.</p>
-      </div>
-      <div style="text-align:center;">
-        <div class="tabs">
-          <button id="tabLoginBtn" class="tab-btn active" onclick="switchAuthTab('login')">Student / Faculty Login</button>
-          <button id="tabRegBtn" class="tab-btn" onclick="switchAuthTab('register')">First-Time Signup</button>
-        </div>
-      </div>
-
-      <div id="loginForm">
-        <label class="field">USN / Faculty ID
-          <input id="loginUsn" type="text" placeholder="e.g. 1RV22CS001 or FAC001" />
-        </label>
-        <label class="field">Name (Optional)
-          <input id="loginName" type="text" placeholder="e.g. Aarav Kumar" />
-        </label>
-        <label class="field">Password
-          <input id="loginPass" type="password" placeholder="Enter your password" onkeydown="if(event.key==='Enter')doLogin()" />
-        </label>
-        <button class="btn btn-primary" style="width:100%; margin-top:6px;" onclick="doLogin()">Sign In →</button>
-        <p style="font-size:12px; color:var(--muted); text-align:center; margin-top:14px;">
-          Demo Faculty Login: <b>FAC001</b> / <b>faculty123</b>
-        </p>
-      </div>
-
-      <div id="registerForm" class="hidden">
-        <label class="field">Student USN
-          <input id="regUsn" type="text" placeholder="e.g. 1RV22CS045" />
-        </label>
-        <label class="field">Full Name
-          <input id="regName" type="text" placeholder="Your full name" />
-        </label>
-        <label class="field">Gmail Address (One-time verification)
-          <input id="regEmail" type="email" placeholder="yourname@gmail.com" />
-        </label>
-        <div style="display:flex; gap:8px; align-items:flex-end;">
-          <label class="field" style="flex:1;">Phone Number
-            <input id="regPhone" type="text" placeholder="10-digit mobile number" />
-          </label>
-          <button class="btn btn-outline" style="margin-bottom:12px; white-space:nowrap;" onclick="sendOtp()">Send OTP</button>
-        </div>
-        <div id="otpHint" class="hidden" style="background:#ecfdf5; color:#065f46; padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:12px; font-weight:700;"></div>
-        <label class="field">6-Digit Phone OTP
-          <input id="regOtp" type="text" placeholder="Enter 6-digit OTP" />
-        </label>
-        <label class="field">Create Password
-          <input id="regPass" type="password" placeholder="Minimum 4 characters" />
-        </label>
-        <button class="btn btn-emerald" style="width:100%; margin-top:6px;" onclick="doRegister()">Verify OTP & Create Account</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MAIN PORTAL -->
-  <div id="portalSection" class="container hidden">
-    <div id="shopBanner" class="banner banner-open">
-      <span id="shopBannerText">🟢 Shop is OPEN & printing live</span>
-      <span id="queueStats" style="font-size:13px;"></span>
-    </div>
-
-    <div id="dueBanner" class="banner banner-due hidden">
+<div class="hero-banner">
+  <div class="hero-inner">
+    <div class="brand-wrap">
+      <!-- Custom SmartPrint Vector Logo -->
+      <svg width="46" height="46" viewBox="0 0 64 64" fill="none">
+        <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#logoGrad)"/>
+        <path d="M20 22V15C20 13.9 20.9 13 22 13H42C43.1 13 44 13.9 44 15V22" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
+        <rect x="14" y="22" width="36" height="20" rx="5" fill="#fff"/>
+        <circle cx="43" cy="29" r="2.5" fill="#10b981"/>
+        <rect x="20" y="36" width="24" height="15" rx="3" fill="#e0f2fe" stroke="#38bdf8" stroke-width="2.5"/>
+        <line x1="25" y1="42" x2="39" y2="42" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="25" y1="46" x2="34" y2="46" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round"/>
+        <defs>
+          <linearGradient id="logoGrad" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#4f46e5"/>
+            <stop offset="1" stop-color="#06b6d4"/>
+          </linearGradient>
+        </defs>
+      </svg>
       <div>
-        <div style="font-size:16px;">⚠️ Pending Counter Due: <strong>₹<span id="dueAmountText">0</span></strong></div>
-        <div id="dueSubText" style="font-size:13px; font-weight:500; margin-top:3px;"></div>
+        <div class="brand-title">SmartPrint Campus <span class="brand-badge">4-Printer Express</span></div>
+        <div class="brand-sub">Custom Page Ranges • Spiral Binding • Lamination • Zero-Queue Pickup</div>
       </div>
     </div>
-
-    <div class="tabs">
-      <button class="tab-btn active" id="navOrder" onclick="switchMainTab('order')">📄 New Print Order</button>
-      <button class="tab-btn" id="navNotes" onclick="switchMainTab('notes')">📚 Shared Notes Hub</button>
-      <button class="tab-btn" id="navTrack" onclick="switchMainTab('track')">🎫 My Orders & Feedback</button>
-    </div>
-
-    <!-- TAB 1: NEW ORDER -->
-    <div id="tabOrder" class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-        <div>
-          <h2 style="margin:0; font-size:20px;">Upload Documents & Configure Print</h2>
-          <div style="font-size:13px; color:var(--muted); margin-top:2px;">B&W ₹1/sheet • Color ₹5/sheet • Spiral ₹30 • Assignment ₹10</div>
-        </div>
-        <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
-          <label id="urgentWrap" style="font-weight:700; color:var(--primary); cursor:pointer; background:#eef2ff; padding:8px 12px; border-radius:10px;">
-            <input id="urgentCheck" type="checkbox" onchange="recalculate()" /> ⚡ Urgent Print (+₹10)
-          </label>
-          <select id="payMethod" style="width:auto; margin:0;">
-            <option value="cash">💵 Pay Cash at Counter</option>
-            <option value="online_demo">📱 Online Payment (Demo)</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="dropzone" onclick="document.getElementById('fileInput').click()">
-        <div style="font-size:34px;">☁️</div>
-        <div style="font-weight:800; font-size:16px; margin-top:6px;">Tap to Upload PDF, Word, PPT, Excel or Images</div>
-        <div style="color:var(--muted); font-size:13px; margin-top:4px;">PDF page count is detected automatically. Set custom page ranges & options per file!</div>
-        <input id="fileInput" type="file" multiple class="hidden" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png" onchange="handleFiles(event)" />
-      </div>
-
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>File</th><th>Pages</th><th>Page Range</th><th>Color</th><th>Sides</th>
-              <th>Pgs/Sh</th><th>Copies</th><th>Binding</th><th>Subtotal</th><th></th>
-            </tr>
-          </thead>
-          <tbody id="cartBody">
-            <tr><td colspan="10" style="text-align:center; color:var(--muted); padding:26px;">No files added yet. Upload files above or pick from Shared Notes Hub.</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="summary-bar">
-        <div style="font-size:14px; line-height:1.75;">
-          <div>Print Cost: <strong>₹<span id="sumPrint">0</span></strong> &nbsp;|&nbsp; Urgent Fee: <strong>₹<span id="sumUrgent">0</span></strong> &nbsp;|&nbsp; Physical Sheets: <strong><span id="sumSheets">0</span></strong></div>
-          <div id="sumDueLine" class="hidden" style="color:var(--rose); font-weight:700;">+ Previous Counter Due: <strong>₹<span id="sumDue">0</span></strong></div>
-          <div style="font-size:20px; margin-top:4px;">Total Payable at Counter: <strong style="color:var(--primary);">₹<span id="sumGrand">0</span></strong></div>
-        </div>
-        <button id="submitOrderBtn" class="btn btn-emerald" style="padding:14px 26px; font-size:15px;" onclick="submitOrder()">🚀 Place Print Order</button>
-      </div>
-    </div>
-
-    <!-- TAB 2: SHARED NOTES HUB -->
-    <div id="tabNotes" class="card hidden">
-      <h2 style="margin:0 0 4px;">Shared Notes & Lab Manuals</h2>
-      <p style="margin:0 0 16px; color:var(--muted); font-size:13.5px;">Order common college notes in one tap without re-uploading.</p>
-
-      <div id="facultyNoteUpload" class="hidden" style="background:#eef2ff; padding:16px; border-radius:14px; margin-bottom:18px; border:1px solid #c7d2fe;">
-        <h4 style="margin:0 0 10px;">📤 Faculty: Publish Lab Manual / Question Bank</h4>
-        <div class="grid-2">
-          <input id="noteTitle" type="text" placeholder="Title (e.g. OS Lab Manual 2026)" />
-          <input id="noteSubject" type="text" placeholder="Subject / Sem (e.g. 5th Sem CSE)" />
-          <input id="noteFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx" />
-          <button class="btn btn-primary" onclick="uploadSharedNote()">Upload to Campus Hub</button>
-        </div>
-      </div>
-
-      <div id="notesList" style="display:grid; gap:12px;"></div>
-    </div>
-
-    <!-- TAB 3: MY ORDERS & FEEDBACK -->
-    <div id="tabTrack" class="card hidden">
-      <h2 style="margin-top:0;">My Live Orders & History</h2>
-      <div id="myOrdersList" style="display:grid; gap:14px;"></div>
-    </div>
+    <div style="font-size:0.82rem; color:#a5f3fc; font-weight:700;">● Live Cloud Sync Active</div>
   </div>
+</div>
 
-  <!-- CANCEL MODAL -->
-  <div id="cancelModal" class="modal-bg">
-    <div class="modal">
-      <h3 style="margin-top:0; color:var(--rose);">Cancel Print Order?</h3>
-      <p style="color:var(--muted); font-size:14px;">Are you sure you want to cancel <strong id="cancelOrderLabel"></strong>? Once cancelled, the shopkeeper will not print it.</p>
-      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
-        <button class="btn btn-outline" onclick="closeModal('cancelModal')">Keep Order</button>
-        <button class="btn btn-rose" onclick="confirmCancel()">Yes, Cancel Order</button>
+<div class="container">
+
+  <!-- AUTH SECTION -->
+  <div id="authSection" class="glass-card">
+    <div class="auth-grid">
+      <div class="graphic-panel">
+        <!-- Custom Isometric Print Flow Vector Illustration -->
+        <svg width="240" height="175" viewBox="0 0 260 190" fill="none">
+          <ellipse cx="130" cy="168" rx="95" ry="14" fill="#c7d2fe" opacity="0.65"/>
+          <!-- Phone uploading PDF -->
+          <rect x="24" y="34" width="66" height="114" rx="14" fill="#1e1b4b" stroke="#4f46e5" stroke-width="3"/>
+          <rect x="31" y="46" width="52" height="86" rx="8" fill="#ffffff"/>
+          <rect x="38" y="55" width="38" height="26" rx="5" fill="#eef2ff"/>
+          <text x="57" y="72" text-anchor="middle" fill="#4f46e5" font-size="11" font-weight="bold">PDF</text>
+          <rect x="38" y="88" width="38" height="7" rx="3.5" fill="#cbd5e1"/>
+          <rect x="38" y="100" width="26" height="7" rx="3.5" fill="#cbd5e1"/>
+          <rect x="38" y="114" width="38" height="12" rx="6" fill="#10b981"/>
+          <!-- Animated flow arrow -->
+          <path d="M98 90H136" stroke="#4f46e5" stroke-width="3.5" stroke-dasharray="6 4" stroke-linecap="round"/>
+          <path d="M130 82L140 90L130 98" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- Smart Printer Station -->
+          <rect x="148" y="58" width="88" height="56" rx="12" fill="#4f46e5"/>
+          <rect x="162" y="36" width="60" height="24" rx="5" fill="#e0e7ff"/>
+          <circle cx="220" cy="74" r="4" fill="#34d399"/>
+          <rect x="164" y="96" width="56" height="44" rx="5" fill="#ffffff" stroke="#818cf8" stroke-width="2.5"/>
+          <!-- Spiral Coil Graphic on output sheet -->
+          <circle cx="164" cy="104" r="3" fill="#4f46e5"/>
+          <circle cx="164" cy="114" r="3" fill="#4f46e5"/>
+          <circle cx="164" cy="124" r="3" fill="#4f46e5"/>
+          <circle cx="164" cy="133" r="3" fill="#4f46e5"/>
+          <line x1="175" y1="108" x2="208" y2="108" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="175" y1="118" x2="204" y2="118" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="175" y1="128" x2="196" y2="128" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <h3 style="color:#1e1b4b; font-size:1.15rem; margin-top:6px;">Print Smarter, Skip the Crowd</h3>
+        <p style="color:#475569; font-size:0.85rem; margin-top:4px;">Upload from your hostel or classroom, pick exact page ranges & spiral binding, and collect with your token.</p>
+        <div class="feature-pills">
+          <span class="f-pill">📄 Custom Page Ranges</span>
+          <span class="f-pill">🌀 Spiral Binding</span>
+          <span class="f-pill">✨ Lamination</span>
+          <span class="f-pill">⚡ 4-Printer Fast Queue</span>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <!-- FEEDBACK MODAL -->
-  <div id="fbModal" class="modal-bg">
-    <div class="modal">
-      <h3 style="margin-top:0;">Rate Your Print Experience</h3>
-      <div class="stars" id="starContainer">
-        <span class="star" onclick="setRating(1)">★</span>
-        <span class="star" onclick="setRating(2)">★</span>
-        <span class="star" onclick="setRating(3)">★</span>
-        <span class="star" onclick="setRating(4)">★</span>
-        <span class="star" onclick="setRating(5)">★</span>
-      </div>
-      <div style="margin-bottom:10px;">
-        <span class="tag-chip" onclick="toggleTag(this,'Fast Service')">⚡ Fast Service</span>
-        <span class="tag-chip" onclick="toggleTag(this,'Sharp Print')">✨ Sharp Print</span>
-        <span class="tag-chip" onclick="toggleTag(this,'Good Binding')">📘 Good Binding</span>
-        <span class="tag-chip" onclick="toggleTag(this,'Light Ink')">🖨️ Light Ink</span>
-        <span class="tag-chip" onclick="toggleTag(this,'Long Wait')">⏳ Long Wait</span>
-      </div>
-      <textarea id="fbComment" rows="3" placeholder="Optional feedback for the print shop..."></textarea>
-      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
-        <button class="btn btn-outline" onclick="closeModal('fbModal')">Close</button>
-        <button class="btn btn-primary" onclick="submitFeedback()">Submit Feedback</button>
-      </div>
-    </div>
-  </div>
+      <div>
+        <div class="tabs">
+          <button class="tab-btn active" id="tabLoginBtn" onclick="switchAuthTab('login')">Student / Faculty Login</button>
+          <button class="tab-btn" id="tabRegBtn" onclick="switchAuthTab('register')">First-Time USN Setup</button>
+        </div>
 
-  <div id="toast" class="toast"></div>
+        <div id="authMsg" class="alert hidden"></div>
 
-  <script>
-    let currentUser = JSON.parse(localStorage.getItem("sp_user") || "null");
-    let appState = { settings: { shop_status: "OPEN", credit_limit: 100 }, orders: [], user_dues: {}, shared_notes: [] };
-    let cart = [];
-    let pendingCancelId = null;
-    let fbOrderId = null;
-    let fbRating = 5;
-    let fbTags = [];
-
-    function toast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.style.display = "block";
-      setTimeout(() => { el.style.display = "none"; }, 3500);
-    }
-
-    function switchAuthTab(tab) {
-      document.getElementById("loginForm").classList.toggle("hidden", tab !== "login");
-      document.getElementById("registerForm").classList.toggle("hidden", tab !== "register");
-      document.getElementById("tabLoginBtn").classList.toggle("active", tab === "login");
-      document.getElementById("tabRegBtn").classList.toggle("active", tab === "register");
-    }
-
-    function switchMainTab(tab) {
-      ["order", "notes", "track"].forEach(t => {
-        document.getElementById("tab" + t[0].toUpperCase() + t.slice(1)).classList.toggle("hidden", t !== tab);
-        document.getElementById("nav" + t[0].toUpperCase() + t.slice(1)).classList.toggle("active", t === tab);
-      });
-    }
-
-    async function sendOtp() {
-      const email = document.getElementById("regEmail").value.trim();
-      const phone = document.getElementById("regPhone").value.trim();
-      const res = await fetch("/api/auth/send-otp", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, phone })
-      });
-      const d = await res.json();
-      if (!res.ok) return toast(d.detail || "Could not send OTP");
-      const hint = document.getElementById("otpHint");
-      hint.textContent = `📱 Simulated SMS OTP: ${d.demo_otp}`;
-      hint.classList.remove("hidden");
-      toast(`OTP sent! Demo code: ${d.demo_otp}`);
-    }
-
-    async function doRegister() {
-      const payload = {
-        usn: document.getElementById("regUsn").value.trim(),
-        name: document.getElementById("regName").value.trim(),
-        email: document.getElementById("regEmail").value.trim(),
-        phone: document.getElementById("regPhone").value.trim(),
-        otp: document.getElementById("regOtp").value.trim(),
-        password: document.getElementById("regPass").value
-      };
-      const res = await fetch("/api/auth/register", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      const d = await res.json();
-      if (!res.ok) return toast(d.detail || "Registration failed");
-      currentUser = d.user;
-      localStorage.setItem("sp_user", JSON.stringify(currentUser));
-      enterPortal();
-      toast("Phone verified & account created!");
-    }
-
-    async function doLogin() {
-      const payload = {
-        usn: document.getElementById("loginUsn").value.trim(),
-        name: document.getElementById("loginName").value.trim(),
-        password: document.getElementById("loginPass").value
-      };
-      const res = await fetch("/api/auth/login", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      const d = await res.json();
-      if (!res.ok) return toast(d.detail || "Login failed");
-      currentUser = d.user;
-      localStorage.setItem("sp_user", JSON.stringify(currentUser));
-      enterPortal();
-      toast(`Welcome back, ${currentUser.name}!`);
-    }
-
-    function logout() {
-      localStorage.removeItem("sp_user");
-      currentUser = null;
-      cart = [];
-      document.getElementById("portalSection").classList.add("hidden");
-      document.getElementById("userHeader").classList.add("hidden");
-      document.getElementById("authSection").classList.remove("hidden");
-    }
-
-    async function refreshUserProfile() {
-      if (!currentUser) return;
-      // Instant sync from live SSE state map first
-      if (appState.user_dues && Object.prototype.hasOwnProperty.call(appState.user_dues, currentUser.usn)) {
-        currentUser.due_balance = appState.user_dues[currentUser.usn];
-        localStorage.setItem("sp_user", JSON.stringify(currentUser));
-      }
-      const res = await fetch(`/api/users/${encodeURIComponent(currentUser.usn)}?t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const d = await res.json();
-        currentUser = d.user;
-        localStorage.setItem("sp_user", JSON.stringify(currentUser));
-      }
-      renderUserBanners();
-    }
-
-    function enterPortal() {
-      document.getElementById("authSection").classList.add("hidden");
-      document.getElementById("portalSection").classList.remove("hidden");
-      document.getElementById("userHeader").classList.remove("hidden");
-      document.getElementById("profileBadge").textContent =
-        `${currentUser.name} (${currentUser.usn}) • ${currentUser.role === "faculty" ? "⭐ Faculty" : "Student"}`;
-      document.getElementById("urgentWrap").classList.toggle("hidden", currentUser.role === "faculty");
-      document.getElementById("facultyNoteUpload").classList.toggle("hidden", currentUser.role !== "faculty");
-      refreshUserProfile();
-      renderAll();
-      recalculate();
-    }
-
-    function renderUserBanners() {
-      if (!currentUser) return;
-      const st = appState.settings.shop_status;
-      const sb = document.getElementById("shopBanner");
-      const sbt = document.getElementById("shopBannerText");
-      sb.className = "banner " + (st === "OPEN" ? "banner-open" : st === "BREAK" ? "banner-break" : "banner-closed");
-      sbt.textContent = st === "OPEN" ? "🟢 Shop is OPEN & printing live"
-        : st === "BREAK" ? "🟡 Shop is on LUNCH BREAK — Orders are being queued"
-        : "🔴 Shop is currently CLOSED — New orders paused";
-
-      const activeQ = (appState.orders || []).filter(o => ["pending_approval", "queued", "printing"].includes(o.status)).length;
-      document.getElementById("queueStats").textContent = `${activeQ} active order${activeQ === 1 ? "" : "s"} in queue`;
-
-      const due = Number(currentUser.due_balance || 0);
-      const limit = Number(appState.settings.credit_limit || 100);
-      const db = document.getElementById("dueBanner");
-      const submitBtn = document.getElementById("submitOrderBtn");
-
-      if (due > 0 && currentUser.role === "student") {
-        db.classList.remove("hidden");
-        document.getElementById("dueAmountText").textContent = due;
-        if (due > limit) {
-          document.getElementById("dueSubText").textContent =
-            `🚫 New orders are blocked because your due exceeds ₹${limit}. Please pay at the counter so the shopkeeper can unlock your account.`;
-          submitBtn.disabled = true;
-          submitBtn.style.opacity = "0.5";
-        } else {
-          document.getElementById("dueSubText").textContent =
-            `This unpaid balance will be added to your counter bill on your next print (Credit limit: ₹${limit}).`;
-          submitBtn.disabled = (st === "CLOSED");
-          submitBtn.style.opacity = st === "CLOSED" ? "0.5" : "1";
-        }
-      } else {
-        db.classList.add("hidden");
-        submitBtn.disabled = (st === "CLOSED");
-        submitBtn.style.opacity = st === "CLOSED" ? "0.5" : "1";
-      }
-    }
-
-    async function handleFiles(e) {
-      const selected = Array.from(e.target.files || []);
-      for (const file of selected) {
-        toast(`Analyzing ${file.name}...`);
-        const qs = new URLSearchParams({ filename: file.name, usn: currentUser.usn });
-        const res = await fetch(`/api/files/inspect?${qs.toString()}`, { method: "POST", body: file });
-        const d = await res.json();
-        if (!res.ok) { toast(d.detail || "Upload failed"); continue; }
-        cart.push({
-          file_id: d.file_id, filename: d.filename, total_doc_pages: d.total_doc_pages,
-          page_range: "all", color_mode: "bw", duplex: true, pages_per_sheet: 1,
-          copies: 1, binding: "none", binding_copies: 0, subtotal: 0
-        });
-      }
-      e.target.value = "";
-      renderCart();
-      recalculate();
-    }
-
-    function addSharedNoteToCart(note) {
-      cart.push({
-        file_id: note.file_id, filename: note.filename, total_doc_pages: note.page_count,
-        page_range: "all", color_mode: "bw", duplex: true, pages_per_sheet: 1,
-        copies: 1, binding: "none", binding_copies: 0, subtotal: 0
-      });
-      switchMainTab("order");
-      renderCart();
-      recalculate();
-      toast(`Added "${note.title}" to your print order!`);
-    }
-
-    function quickReorder(order) {
-      (order.files || []).forEach(f => {
-        cart.push({
-          file_id: f.file_id, filename: f.filename, total_doc_pages: f.total_doc_pages,
-          page_range: f.page_range || "all", color_mode: f.color_mode, duplex: f.duplex,
-          pages_per_sheet: f.pages_per_sheet, copies: f.copies, binding: f.binding,
-          binding_copies: f.binding_copies, subtotal: 0
-        });
-      });
-      switchMainTab("order");
-      renderCart();
-      recalculate();
-      toast(`Loaded files from Token #${order.token_no} for quick re-order!`);
-    }
-
-    function renderCart() {
-      const tb = document.getElementById("cartBody");
-      if (!cart.length) {
-        tb.innerHTML = `<tr><td colspan="10" style="text-align:center; color:var(--muted); padding:26px;">No files added yet. Upload files above or pick from Shared Notes Hub.</td></tr>`;
-        return;
-      }
-      tb.innerHTML = cart.map((f, i) => `
-        <tr>
-          <td><strong>${f.filename}</strong></td>
-          <td><input type="number" min="1" value="${f.total_doc_pages}" style="width:62px; margin:0;" onchange="cart[${i}].total_doc_pages=Math.max(1,+this.value||1);recalculate()"></td>
-          <td><input type="text" value="${f.page_range}" placeholder="all or 2-8,15" style="width:95px; margin:0;" onchange="cart[${i}].page_range=this.value;recalculate()"></td>
-          <td><select style="width:95px; margin:0;" onchange="cart[${i}].color_mode=this.value;recalculate()">
-            <option value="bw" ${f.color_mode==="bw"?"selected":""}>B&W (₹1)</option>
-            <option value="color" ${f.color_mode==="color"?"selected":""}>Color (₹5)</option>
-          </select></td>
-          <td><select style="width:88px; margin:0;" onchange="cart[${i}].duplex=(this.value==='true');recalculate()">
-            <option value="true" ${f.duplex?"selected":""}>Double</option>
-            <option value="false" ${!f.duplex?"selected":""}>Single</option>
-          </select></td>
-          <td><select style="width:62px; margin:0;" onchange="cart[${i}].pages_per_sheet=+this.value;recalculate()">
-            ${[1,2,4,6,8].map(n => `<option value="${n}" ${f.pages_per_sheet===n?"selected":""}>${n}</option>`).join("")}
-          </select></td>
-          <td><input type="number" min="1" value="${f.copies}" style="width:55px; margin:0;" onchange="cart[${i}].copies=Math.max(1,+this.value||1);if(cart[${i}].binding!=='none')cart[${i}].binding_copies=cart[${i}].copies;recalculate()"></td>
-          <td><select style="width:110px; margin:0;" onchange="cart[${i}].binding=this.value;cart[${i}].binding_copies=this.value==='none'?0:cart[${i}].copies;recalculate()">
-            <option value="none" ${f.binding==="none"?"selected":""}>None</option>
-            <option value="spiral" ${f.binding==="spiral"?"selected":""}>Spiral (₹30)</option>
-            <option value="assignment" ${f.binding==="assignment"?"selected":""}>Assign (₹10)</option>
-          </select></td>
-          <td><strong>₹<span id="csub-${i}">${f.subtotal}</span></strong></td>
-          <td><button class="btn btn-rose btn-sm" onclick="cart.splice(${i},1);renderCart();recalculate()">✕</button></td>
-        </tr>`).join("");
-    }
-
-    async function recalculate() {
-      if (!currentUser) return;
-      const curDue = Number(currentUser.due_balance || 0);
-      if (!cart.length) {
-        document.getElementById("sumPrint").textContent = "0";
-        document.getElementById("sumUrgent").textContent = "0";
-        document.getElementById("sumSheets").textContent = "0";
-        document.getElementById("sumDue").textContent = curDue;
-        document.getElementById("sumDueLine").classList.toggle("hidden", curDue <= 0);
-        document.getElementById("sumGrand").textContent = curDue;
-        return;
-      }
-      const res = await fetch("/api/orders/estimate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ usn: currentUser.usn, urgent: document.getElementById("urgentCheck").checked, files: cart })
-      });
-      if (!res.ok) return;
-      const d = await res.json();
-      d.files.forEach((x, i) => {
-        cart[i].subtotal = x.subtotal;
-        const el = document.getElementById(`csub-${i}`);
-        if (el) el.textContent = x.subtotal;
-      });
-      document.getElementById("sumPrint").textContent = d.print_total;
-      document.getElementById("sumUrgent").textContent = d.urgent_fee;
-      document.getElementById("sumSheets").textContent = d.total_sheets;
-      document.getElementById("sumDue").textContent = d.previous_due;
-      document.getElementById("sumDueLine").classList.toggle("hidden", d.previous_due <= 0);
-      document.getElementById("sumGrand").textContent = d.grand_total_with_due;
-    }
-
-    async function submitOrder() {
-      if (!cart.length) return toast("Please upload at least one file.");
-      const res = await fetch("/api/orders", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          usn: currentUser.usn,
-          urgent: document.getElementById("urgentCheck").checked,
-          payment_method: document.getElementById("payMethod").value,
-          files: cart
-        })
-      });
-      const d = await res.json();
-      if (!res.ok) return toast(d.detail || "Order failed");
-      cart = [];
-      renderCart();
-      recalculate();
-      switchMainTab("track");
-      toast(`Order placed! Your Pickup Token is #${String(d.token_no).padStart(2, "0")}`);
-    }
-
-    async function uploadSharedNote() {
-      const title = document.getElementById("noteTitle").value.trim();
-      const subject = document.getElementById("noteSubject").value.trim();
-      const f = document.getElementById("noteFile").files[0];
-      if (!title || !subject || !f) return toast("Fill title, subject, and select a file.");
-      const qs = new URLSearchParams({ title, subject, uploaded_by: currentUser.name, filename: f.name });
-      const res = await fetch(`/api/shared-notes?${qs.toString()}`, { method: "POST", body: f });
-      if (res.ok) {
-        document.getElementById("noteTitle").value = "";
-        document.getElementById("noteSubject").value = "";
-        document.getElementById("noteFile").value = "";
-        toast("Shared note published to Campus Hub!");
-      }
-    }
-
-    function openCancel(orderId, tokenNo) {
-      pendingCancelId = orderId;
-      document.getElementById("cancelOrderLabel").textContent = `Token #${String(tokenNo).padStart(2, "0")} (${orderId})`;
-      document.getElementById("cancelModal").style.display = "flex";
-    }
-
-    async function confirmCancel() {
-      if (!pendingCancelId) return;
-      const res = await fetch(`/api/orders/${pendingCancelId}/cancel?usn=${encodeURIComponent(currentUser.usn)}`, { method: "POST" });
-      const d = await res.json();
-      closeModal("cancelModal");
-      if (!res.ok) return toast(d.detail || "Cannot cancel order");
-      toast("Order cancelled before printing.");
-    }
-
-    function openFeedback(orderId) {
-      fbOrderId = orderId;
-      fbTags = [];
-      document.querySelectorAll(".tag-chip").forEach(el => el.classList.remove("sel"));
-      document.getElementById("fbComment").value = "";
-      setRating(5);
-      document.getElementById("fbModal").style.display = "flex";
-    }
-
-    function setRating(n) {
-      fbRating = n;
-      document.querySelectorAll("#starContainer .star").forEach((s, idx) => s.classList.toggle("on", idx < n));
-    }
-
-    function toggleTag(el, tag) {
-      if (fbTags.includes(tag)) { fbTags = fbTags.filter(t => t !== tag); el.classList.remove("sel"); }
-      else { fbTags.push(tag); el.classList.add("sel"); }
-    }
-
-    async function submitFeedback() {
-      const res = await fetch("/api/feedback", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_id: fbOrderId, usn: currentUser.usn, rating: fbRating,
-          tags: fbTags, comment: document.getElementById("fbComment").value.trim()
-        })
-      });
-      closeModal("fbModal");
-      if (res.ok) toast("Thank you! Feedback submitted.");
-    }
-
-    function closeModal(id) { document.getElementById(id).style.display = "none"; }
-
-    function statusPill(s) {
-      const map = {
-        pending_approval: ["⏳ Pending Approval", "pill-pending"],
-        queued: ["✅ Approved & Queued", "pill-queued"],
-        printing: ["🖨️ Printing Now", "pill-printing"],
-        completed: ["🎉 Ready for Pickup", "pill-completed"],
-        cancelled_by_student: ["Cancelled by You", "pill-cancelled"],
-        rejected: ["Rejected by Shop", "pill-cancelled"]
-      };
-      const [label, cls] = map[s] || [s, "pill-queued"];
-      return `<span class="pill ${cls}">${label}</span>`;
-    }
-
-    function renderAll() {
-      if (!currentUser) return;
-      renderUserBanners();
-
-      const nl = document.getElementById("notesList");
-      const notes = appState.shared_notes || [];
-      nl.innerHTML = notes.length ? notes.map(n => `
-        <div class="note-card">
-          <div>
-            <div style="font-weight:700; font-size:15px;">📘 ${n.title}</div>
-            <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">${n.subject} • ${n.page_count} pages • Shared by ${n.uploaded_by}</div>
+        <!-- LOGIN FORM -->
+        <div id="loginForm">
+          <div class="form-group">
+            <label>University Seat Number (USN) or Faculty ID</label>
+            <input type="text" id="loginUsn" placeholder="e.g. 1MS23CS045 or FAC001" />
           </div>
-          <button class="btn btn-primary btn-sm" onclick='addSharedNoteToCart(${JSON.stringify(n)})'>+ Order 1 Copy</button>
-        </div>`).join("")
-        : `<p style="color:var(--muted); text-align:center;">No shared notes uploaded yet.</p>`;
+          <div class="form-group">
+            <label>Password</label>
+            <input type="password" id="loginPass" placeholder="Enter your password" />
+          </div>
+          <button class="btn btn-primary" onclick="doLogin()">Sign In to Print Portal</button>
+        </div>
 
-      const activeQueue = (appState.orders || []).filter(o => ["pending_approval", "queued", "printing"].includes(o.status));
-      const mine = (appState.orders || []).filter(o => o.usn === currentUser.usn).reverse();
-      const ml = document.getElementById("myOrdersList");
+        <!-- REGISTER FORM -->
+        <div id="registerForm" class="hidden">
+          <div class="form-group">
+            <label>USN (Permanent Account ID)</label>
+            <input type="text" id="regUsn" placeholder="e.g. 1MS23CS045" />
+          </div>
+          <div class="form-group">
+            <label>Full Name</label>
+            <input type="text" id="regName" placeholder="Your full name" />
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <div class="form-group">
+              <label>College / Personal Gmail</label>
+              <input type="email" id="regEmail" placeholder="name@gmail.com" />
+            </div>
+            <div class="form-group">
+              <label>Phone Number</label>
+              <input type="tel" id="regPhone" placeholder="10-digit mobile" />
+            </div>
+          </div>
+          <button class="btn btn-outline" style="width:100%; margin-bottom:12px;" onclick="sendOtp()">Send One-Time OTP</button>
+          <div id="otpStep" class="hidden">
+            <div class="form-group">
+              <label>Enter 6-Digit Verification OTP</label>
+              <input type="text" id="regOtp" placeholder="6-digit OTP" />
+            </div>
+            <div class="form-group">
+              <label>Create Permanent Password</label>
+              <input type="password" id="regPass" placeholder="Choose a password for future logins" />
+            </div>
+            <button class="btn btn-primary" onclick="doRegister()">Verify & Create Account</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-      if (!mine.length) {
-        ml.innerHTML = `<p style="color:var(--muted); text-align:center; padding:24px;">You haven't placed any print orders yet.</p>`;
-        return;
+  <!-- MAIN PORTAL SECTION -->
+  <div id="portalSection" class="hidden">
+    <div class="top-bar">
+      <div>
+        <div style="font-weight:800; font-size:1.05rem;" id="welcomeName">Welcome</div>
+        <div style="font-size:0.8rem; color:#cbd5e1;" id="welcomeMeta">USN</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div class="dues-pill clear" id="duesBadge">Pending Dues: ₹0</div>
+        <button class="btn btn-outline" style="padding:7px 13px; font-size:0.82rem;" onclick="logout()">Logout</button>
+      </div>
+    </div>
+
+    <div class="tabs" style="background:rgba(255,255,255,0.12); max-width:460px;">
+      <button class="tab-btn active" id="navNewOrder" onclick="switchPortalTab('new')" style="color:#fff;">+ New Print Order</button>
+      <button class="tab-btn" id="navMyOrders" onclick="switchPortalTab('orders')" style="color:#cbd5e1;">My Orders & Tokens</button>
+    </div>
+
+    <!-- NEW ORDER VIEW -->
+    <div id="newOrderView" class="glass-card">
+      <div class="dropzone" onclick="document.getElementById('fileInput').click()">
+        <svg width="52" height="52" viewBox="0 0 64 64" fill="none" style="margin-bottom:8px;">
+          <circle cx="32" cy="32" r="28" fill="#e0e7ff"/>
+          <path d="M32 42V22M32 22L24 30M32 22L40 30" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M20 44H44" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round"/>
+        </svg>
+        <div style="font-weight:800; font-size:1.08rem; color:#1e1b4b;">Click to Upload PDF, Word, or Image Files</div>
+        <div style="font-size:0.84rem; color:#64748b; margin-top:4px;">You can upload multiple files and set custom page ranges or spiral binding for each</div>
+        <input type="file" id="fileInput" multiple class="hidden" onchange="handleFiles(this.files)" />
+      </div>
+
+      <div id="uploadedList"></div>
+
+      <div id="checkoutArea" class="hidden">
+        <div class="summary-box">
+          <div class="sum-row"><span>Printing Charges</span><span id="sumPrint">₹0.00</span></div>
+          <div class="sum-row"><span>Spiral Binding & Lamination</span><span id="sumFinish">₹0.00</span></div>
+          <div class="sum-row"><span>Previous Unpaid Khata Dues</span><span id="sumDues">₹0.00</span></div>
+          <div class="sum-total"><span>Total Payable at Counter</span><span id="sumGrand">₹0.00</span></div>
+
+          <div style="margin-top:16px; display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <div>
+              <label style="color:#cbd5e1;">Payment Mode</label>
+              <select id="payMethod">
+                <option value="cash_counter">Pay Cash at Counter</option>
+                <option value="upi_counter">Pay via UPI QR at Counter</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:flex-end;">
+              <button class="btn btn-success" onclick="submitOrder()">Place Print Order</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MY ORDERS VIEW -->
+    <div id="myOrdersView" class="glass-card hidden">
+      <h3 style="margin-bottom:14px;">My Live Print Orders & Pickup Tokens</h3>
+      <div id="ordersContainer"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentStudent = null;
+let rates = { bw_single: 2, bw_duplex: 3, color_single: 10, color_duplex: 18, spiral: 30, lamination: 20 };
+let cartItems = [];
+let pollTimer = null;
+
+function switchAuthTab(tab) {
+  document.getElementById('tabLoginBtn').classList.toggle('active', tab === 'login');
+  document.getElementById('tabRegBtn').classList.toggle('active', tab === 'register');
+  document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+  document.getElementById('registerForm').classList.toggle('hidden', tab !== 'register');
+  document.getElementById('authMsg').classList.add('hidden');
+}
+
+function showAuthMsg(msg, isErr) {
+  const el = document.getElementById('authMsg');
+  el.textContent = msg;
+  el.className = 'alert ' + (isErr ? 'alert-err' : 'alert-info');
+  el.classList.remove('hidden');
+}
+
+async function sendOtp() {
+  const usn = document.getElementById('regUsn').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const phone = document.getElementById('regPhone').value.trim();
+  const res = await fetch('/api/auth/send-otp', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ usn, email, phone })
+  });
+  const data = await res.json();
+  if (!data.ok) return showAuthMsg(data.error, true);
+  document.getElementById('otpStep').classList.remove('hidden');
+  showAuthMsg(`OTP Sent! (Demo Code: ${data.demo_otp})`, false);
+}
+
+async function doRegister() {
+  const payload = {
+    usn: document.getElementById('regUsn').value.trim(),
+    full_name: document.getElementById('regName').value.trim(),
+    email: document.getElementById('regEmail').value.trim(),
+    phone: document.getElementById('regPhone').value.trim(),
+    otp: document.getElementById('regOtp').value.trim(),
+    password: document.getElementById('regPass').value.trim()
+  };
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!data.ok) return showAuthMsg(data.error, true);
+  showAuthMsg('Account created! Sign in with your USN and password.', false);
+  switchAuthTab('login');
+  document.getElementById('loginUsn').value = payload.usn.toUpperCase();
+}
+
+async function doLogin() {
+  const usn = document.getElementById('loginUsn').value.trim();
+  const password = document.getElementById('loginPass').value.trim();
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ usn, password })
+  });
+  const data = await res.json();
+  if (!data.ok) return showAuthMsg(data.error, true);
+  currentStudent = data.student;
+  localStorage.setItem('sp_usn', currentStudent.usn);
+  enterPortal();
+}
+
+function enterPortal() {
+  document.getElementById('authSection').classList.add('hidden');
+  document.getElementById('portalSection').classList.remove('hidden');
+  refreshStudentState();
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(refreshStudentState, 3000);
+}
+
+function logout() {
+  localStorage.removeItem('sp_usn');
+  currentStudent = null;
+  if (pollTimer) clearInterval(pollTimer);
+  document.getElementById('portalSection').classList.add('hidden');
+  document.getElementById('authSection').classList.remove('hidden');
+}
+
+function switchPortalTab(tab) {
+  const isNew = tab === 'new';
+  document.getElementById('navNewOrder').classList.toggle('active', isNew);
+  document.getElementById('navNewOrder').style.color = isNew ? '#4f46e5' : '#cbd5e1';
+  document.getElementById('navMyOrders').classList.toggle('active', !isNew);
+  document.getElementById('navMyOrders').style.color = !isNew ? '#4f46e5' : '#cbd5e1';
+  document.getElementById('newOrderView').classList.toggle('hidden', !isNew);
+  document.getElementById('myOrdersView').classList.toggle('hidden', isNew);
+}
+
+function countPagesFromRange(rangeMode, rangeStr, maxPages) {
+  if (rangeMode !== 'custom' || !rangeStr.trim()) return maxPages;
+  const set = new Set();
+  rangeStr.split(',').forEach(part => {
+    part = part.trim();
+    if (!part) return;
+    if (part.includes('-')) {
+      let [a, b] = part.split('-').map(x => parseInt(x.trim(), 10));
+      if (!isNaN(a) && !isNaN(b)) {
+        a = Math.max(1, Math.min(maxPages, a));
+        b = Math.max(1, Math.min(maxPages, b));
+        if (a > b) [a, b] = [b, a];
+        for (let i = a; i <= b; i++) set.add(i);
       }
-
-      ml.innerHTML = mine.map(o => {
-        const qIdx = activeQueue.findIndex(x => x.order_id === o.order_id);
-        const aheadText = qIdx > 0 ? `⏳ <strong>${qIdx} order${qIdx > 1 ? "s" : ""} ahead of you</strong>`
-          : qIdx === 0 ? `🔥 <strong>You are next in line!</strong>` : "";
-        const canCancel = ["pending_approval", "queued"].includes(o.status);
-        const billTotal = o.print_total + o.urgent_fee;
-        const payLabel = o.payment_status === "paid_cash" ? "✅ Paid at Counter"
-          : o.payment_status === "added_to_due" ? "⚠️ Added to Account Due"
-          : o.payment_status === "unclaimed_due" ? "⚠️ Unclaimed Penalty Added to Due"
-          : o.payment_status === "paid_demo" ? "✅ Online Demo Paid"
-          : "💵 Pay at Counter";
-
-        return `
-          <div class="order-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-              <div style="display:flex; align-items:center; gap:12px;">
-                <span class="token-box">#${String(o.token_no).padStart(2, "0")}</span>
-                <div>
-                  <div style="font-weight:800;">${o.order_id} ${o.claimed_by ? `• <span style="color:var(--primary);">${o.claimed_by}</span>` : ""}</div>
-                  <div style="font-size:12.5px; color:var(--muted);">${o.priority_label} • ${payLabel}</div>
-                </div>
-              </div>
-              <div>${statusPill(o.status)}</div>
-            </div>
-            ${aheadText ? `<div style="margin-top:8px; font-size:13px; color:var(--primary);">${aheadText}</div>` : ""}
-            <div style="margin-top:10px; font-size:13.5px; background:#f8fafc; padding:10px 14px; border-radius:10px; border:1px solid var(--border);">
-              ${(o.files || []).map(f => `<div>• <b>${f.filename}</b> — Pages: ${f.page_range} (${f.selected_pages}p), ${f.color_mode.toUpperCase()}, ${f.duplex ? "Double" : "Single"}, ${f.copies}x, Binding: ${f.binding} (₹${f.subtotal})</div>`).join("")}
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px;">
-              <div style="font-weight:800; font-size:15px;">Order Bill: ₹${billTotal}</div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${canCancel
-                  ? `<button class="btn btn-rose btn-sm" onclick="openCancel('${o.order_id}', ${o.token_no})">Cancel Order</button>`
-                  : (o.status === "printing" || o.status === "completed")
-                    ? `<span style="font-size:12px; color:var(--muted); align-self:center;">Printing started — cannot cancel</span>` : ""}
-                <button class="btn btn-outline btn-sm" onclick='quickReorder(${JSON.stringify(o)})'>🔁 Quick Re-Order</button>
-                ${o.status === "completed" && !o.feedback
-                  ? `<button class="btn btn-primary btn-sm" onclick="openFeedback('${o.order_id}')">⭐ Give Feedback</button>`
-                  : o.feedback ? `<span class="pill pill-completed">Rated ${o.feedback.rating}★</span>` : ""}
-              </div>
-            </div>
-          </div>`;
-      }).join("");
+    } else {
+      const p = parseInt(part, 10);
+      if (!isNaN(p) && p >= 1 && p <= maxPages) set.add(p);
     }
+  });
+  return set.size > 0 ? set.size : maxPages;
+}
 
-    function connectSSE() {
-      const es = new EventSource("/events");
-      es.onmessage = async (e) => {
-        const msg = JSON.parse(e.data);
-        if (msg.event === "state_update") {
-          appState = msg.data;
-          if (currentUser && appState.user_dues && Object.prototype.hasOwnProperty.call(appState.user_dues, currentUser.usn)) {
-            currentUser.due_balance = appState.user_dues[currentUser.usn];
-            localStorage.setItem("sp_user", JSON.stringify(currentUser));
-          }
-          renderAll();
-          recalculate();
-        }
-      };
-      es.onerror = () => {
-        es.close();
-        setTimeout(connectSSE, 2500);
-      };
+async function handleFiles(files) {
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.ok) {
+      cartItems.push({
+        file_id: data.file_id,
+        filename: data.filename,
+        detected_pages: data.detected_pages || 1,
+        page_range_mode: 'all',
+        page_range: '',
+        color_mode: 'bw',
+        duplex: false,
+        copies: 1,
+        finishing: 'none'
+      });
     }
+  }
+  document.getElementById('fileInput').value = '';
+  renderCart();
+}
 
-    connectSSE();
-    if (currentUser) enterPortal();
-  </script>
+function updateItem(idx, field, val) {
+  cartItems[idx][field] = val;
+  renderCart();
+}
+
+function removeItem(idx) {
+  cartItems.splice(idx, 1);
+  renderCart();
+}
+
+function renderCart() {
+  const listEl = document.getElementById('uploadedList');
+  const checkoutEl = document.getElementById('checkoutArea');
+  if (!cartItems.length) {
+    listEl.innerHTML = '';
+    checkoutEl.classList.add('hidden');
+    return;
+  }
+  checkoutEl.classList.remove('hidden');
+
+  let printSum = 0;
+  let finishSum = 0;
+  const isFac = currentStudent && currentStudent.role === 'faculty';
+
+  listEl.innerHTML = cartItems.map((it, idx) => {
+    const selPages = countPagesFromRange(it.page_range_mode, it.page_range, it.detected_pages);
+    let pCost = 0;
+    let fCost = 0;
+    if (!isFac) {
+      if (it.color_mode === 'bw') {
+        pCost = it.duplex ? Math.ceil(selPages / 2) * rates.bw_duplex * it.copies : selPages * rates.bw_single * it.copies;
+      } else {
+        pCost = it.duplex ? Math.ceil(selPages / 2) * rates.color_duplex * it.copies : selPages * rates.color_single * it.copies;
+      }
+      if (it.finishing === 'spiral') fCost = rates.spiral * it.copies;
+      if (it.finishing === 'lamination') fCost = rates.lamination * it.copies;
+    }
+    printSum += pCost;
+    finishSum += fCost;
+
+    return `
+      <div class="doc-item">
+        <div class="doc-header">
+          <div>
+            <div class="doc-title">📄 ${it.filename}</div>
+            <div class="doc-meta">Detected Pages: <b>${it.detected_pages}</b> • Selected to Print: <b>${selPages} page(s)</b> • Item Total: <b style="color:#4f46e5;">₹${(pCost + fCost).toFixed(2)}</b></div>
+          </div>
+          <button class="btn btn-danger" onclick="removeItem(${idx})">Remove</button>
+        </div>
+
+        <div class="config-grid">
+          <div>
+            <label>Page Range</label>
+            <select onchange="updateItem(${idx}, 'page_range_mode', this.value)">
+              <option value="all" ${it.page_range_mode === 'all' ? 'selected' : ''}>All Pages (1–${it.detected_pages})</option>
+              <option value="custom" ${it.page_range_mode === 'custom' ? 'selected' : ''}>Custom Page Range</option>
+            </select>
+          </div>
+          ${it.page_range_mode === 'custom' ? `
+          <div>
+            <label>Enter Pages (e.g. 1-5, 8)</label>
+            <input type="text" value="${it.page_range}" placeholder="1-5, 8, 10-12" oninput="updateItem(${idx}, 'page_range', this.value)" />
+          </div>` : ''}
+          <div>
+            <label>Print Colour</label>
+            <select onchange="updateItem(${idx}, 'color_mode', this.value)">
+              <option value="bw" ${it.color_mode === 'bw' ? 'selected' : ''}>Black & White (₹${rates.bw_single}/pg)</option>
+              <option value="color" ${it.color_mode === 'color' ? 'selected' : ''}>Full Colour (₹${rates.color_single}/pg)</option>
+            </select>
+          </div>
+          <div>
+            <label>Sides</label>
+            <select onchange="updateItem(${idx}, 'duplex', this.value === 'true')">
+              <option value="false" ${!it.duplex ? 'selected' : ''}>Single-Sided</option>
+              <option value="true" ${it.duplex ? 'selected' : ''}>Double-Sided (Back-to-Back)</option>
+            </select>
+          </div>
+          <div>
+            <label>Copies</label>
+            <input type="number" min="1" max="100" value="${it.copies}" onchange="updateItem(${idx}, 'copies', Math.max(1, parseInt(this.value)||1))" />
+          </div>
+        </div>
+
+        <label style="margin-top:12px;">Finishing & Binding Option</label>
+        <div class="finishing-grid">
+          <div class="finish-card ${it.finishing === 'none' ? 'selected' : ''}" onclick="updateItem(${idx}, 'finishing', 'none')">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#475569" stroke-width="2"/><line x1="8" y1="8" x2="16" y2="8" stroke="#94a3b8" stroke-width="2"/></svg>
+            <div class="finish-name">Loose Sheets</div>
+            <div class="finish-price">Free (₹0)</div>
+          </div>
+          <div class="finish-card ${it.finishing === 'staple' ? 'selected' : ''}" onclick="updateItem(${idx}, 'finishing', 'staple')">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#4f46e5" stroke-width="2"/><path d="M8 6L11 9" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round"/></svg>
+            <div class="finish-name">Corner Stapled</div>
+            <div class="finish-price">Free (₹0)</div>
+          </div>
+          <div class="finish-card ${it.finishing === 'spiral' ? 'selected' : ''}" onclick="updateItem(${idx}, 'finishing', 'spiral')">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="12" height="18" rx="2" stroke="#4f46e5" stroke-width="2"/><path d="M4 7H8M4 11H8M4 15H8M4 19H8" stroke="#06b6d4" stroke-width="2.4" stroke-linecap="round"/></svg>
+            <div class="finish-name">Spiral Binding</div>
+            <div class="finish-price">+₹${rates.spiral}/copy</div>
+          </div>
+          <div class="finish-card ${it.finishing === 'lamination' ? 'selected' : ''}" onclick="updateItem(${idx}, 'finishing', 'lamination')">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 3L19 6V12C19 16.5 16 20 12 21C8 20 5 16.5 5 12V6L12 3Z" stroke="#10b981" stroke-width="2.2"/><path d="M9 12L11 14L15 10" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <div class="finish-name">Lamination</div>
+            <div class="finish-price">+₹${rates.lamination}/copy</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const prevDues = isFac ? 0 : (currentStudent ? currentStudent.pending_dues : 0);
+  document.getElementById('sumPrint').textContent = `₹${printSum.toFixed(2)}`;
+  document.getElementById('sumFinish').textContent = `₹${finishSum.toFixed(2)}`;
+  document.getElementById('sumDues').textContent = `₹${prevDues.toFixed(2)}`;
+  document.getElementById('sumGrand').textContent = `₹${(printSum + finishSum + prevDues).toFixed(2)}`;
+}
+
+async function submitOrder() {
+  if (!cartItems.length) return;
+  const res = await fetch('/api/orders/create', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      usn: currentStudent.usn,
+      items: cartItems,
+      payment_method: document.getElementById('payMethod').value
+    })
+  });
+  const data = await res.json();
+  if (!data.ok) return alert(data.error || 'Could not place order');
+  cartItems = [];
+  renderCart();
+  await refreshStudentState();
+  switchPortalTab('orders');
+}
+
+async function cancelOrder(orderId) {
+  await fetch('/api/orders/cancel', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId, usn: currentStudent.usn })
+  });
+  refreshStudentState();
+}
+
+async function rateOrder(orderId, rating) {
+  await fetch('/api/orders/feedback', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId, rating, comment: '' })
+  });
+  refreshStudentState();
+}
+
+async function refreshStudentState() {
+  if (!currentStudent) return;
+  const res = await fetch(`/api/student/state?usn=${encodeURIComponent(currentStudent.usn)}`);
+  const data = await res.json();
+  if (!data.ok) return;
+  currentStudent = data.student;
+  rates = data.rates;
+
+  document.getElementById('welcomeName').textContent = `Hello, ${currentStudent.full_name}`;
+  document.getElementById('welcomeMeta').textContent = `${currentStudent.usn} • ${currentStudent.role.toUpperCase()}`;
+
+  const duesEl = document.getElementById('duesBadge');
+  const d = currentStudent.pending_dues || 0;
+  duesEl.textContent = d > 0 ? `Unpaid Khata Dues: ₹${d.toFixed(2)}` : `Pending Dues: ₹0 (All Clear)`;
+  duesEl.className = 'dues-pill ' + (d > 0 ? '' : 'clear');
+
+  if (cartItems.length) renderCart();
+
+  const container = document.getElementById('ordersContainer');
+  if (!data.orders.length) {
+    container.innerHTML = '<p style="color:#64748b;">No print orders yet. Upload a document to start!</p>';
+    return;
+  }
+  container.innerHTML = data.orders.map(o => {
+    const itemsHtml = (o.items || []).map(it => {
+      const finLabel = it.finishing === 'spiral' ? ' • Spiral Binding' : (it.finishing === 'lamination' ? ' • Lamination' : (it.finishing === 'staple' ? ' • Stapled' : ''));
+      return `<div style="font-size:0.85rem; color:#334155; margin-top:4px;">📄 <b>${it.filename}</b> (Pages: ${it.page_range}, ${it.color_mode.toUpperCase()}, ${it.copies}x${finLabel})</div>`;
+    }).join('');
+    return `
+      <div class="order-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="token-badge">Token #${String(o.token_num).padStart(2, '0')}</span>
+            <span style="font-weight:700; font-size:0.85rem; color:#64748b;">${o.order_id}</span>
+          </div>
+          <span class="status-pill st-${o.status}">${o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
+        </div>
+        ${itemsHtml}
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:8px;">
+          <div style="font-weight:800; color:#0f172a;">Total: ₹${Number(o.grand_total).toFixed(2)} <span style="font-size:0.78rem; color:${o.payment_status==='paid'?'#059669':'#dc2626'};">(${o.payment_status.toUpperCase()})</span></div>
+          <div>
+            ${o.status === 'pending' ? `<button class="btn btn-danger" onclick="cancelOrder('${o.order_id}')">Cancel Order</button>` : ''}
+            ${o.status === 'completed' ? `
+              <span style="font-size:0.8rem; color:#475569;">Rate Print: </span>
+              ${[1,2,3,4,5].map(s => `<button style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:${o.feedback_rating>=s?'#f59e0b':'#cbd5e1'};" onclick="rateOrder('${o.order_id}', ${s})">★</button>`).join('')}
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const savedUsn = localStorage.getItem('sp_usn');
+  if (savedUsn) {
+    currentStudent = { usn: savedUsn, full_name: savedUsn, role: 'student', pending_dues: 0 };
+    enterPortal();
+  }
+});
+</script>
 </body>
 </html>

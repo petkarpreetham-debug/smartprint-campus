@@ -1,1211 +1,1013 @@
-from typing import Optional
+import cgi
 import hashlib
+import http.server
 import json
-import mimetypes
 import os
-import queue
 import random
 import re
-import secrets
 import socket
+import socketserver
 import sqlite3
 import threading
+import time
 import urllib.parse
-import webbrowser
-import zlib
-from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from uuid import uuid4
+import uuid
+from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
-DB_PATH = os.path.join(BASE_DIR, "smartprint_ultimate.db")
+DATA_DIR = os.path.join(BASE_DIR, "data")
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+DB_PATH = os.path.join(DATA_DIR, "smartprint_pro.db")
 
-os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(STATIC_DIR, exist_ok=True)
+os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-db_lock = threading.Lock()
-sse_lock = threading.Lock()
-SSE_CLIENTS: list[queue.Queue] = []
-OTP_STORE: dict[str, dict] = {}
-SHOPKEEPER_SESSIONS: set[str] = set()
+DB_LOCK = threading.Lock()
 
 
-def hash_pw(password: str) -> str:
-    return hashlib.sha256(f"smartprint_salt::{password}".encode("utf-8")).hexdigest()
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def today_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
-
-
-def get_lan_ip() -> str:
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"
-
-
-def detect_pdf_pages_pure_python(raw: bytes) -> tuple[int, Optional[str]]:
-    if not raw.startswith(b"%PDF") and b"%PDF-" not in raw[:1024]:
-        return 1, "Invalid PDF file header."
-
-    if re.search(rb"/Encrypt\b", raw):
-        return 0, "PDF is password-protected. Please upload an unlocked PDF."
-
-    counts = []
-    for m in re.finditer(rb"/Type\s*/Pages\b(.{0,300})", raw, re.DOTALL):
-        c = re.search(rb"/Count\s+(\d+)", m.group(1))
-        if c:
-            counts.append(int(c.group(1)))
-    for m in re.finditer(rb"/Count\s+(\d+)(.{0,200})/Type\s*/Pages\b", raw, re.DOTALL):
-        counts.append(int(m.group(1)))
-    if counts:
-        return max(1, max(counts)), None
-
-    direct_pages = len(re.findall(rb"/Type\s*/Page\b(?!s)", raw))
-    if direct_pages > 0:
-        return direct_pages, None
-
-    stream_counts = []
-    stream_pages = 0
-    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.DOTALL):
-        chunk = m.group(1)
-        try:
-            dec = zlib.decompress(chunk)
-        except Exception:
-            continue
-        for pm in re.finditer(rb"/Type\s*/Pages\b(.{0,300})", dec, re.DOTALL):
-            c = re.search(rb"/Count\s+(\d+)", pm.group(1))
-            if c:
-                stream_counts.append(int(c.group(1)))
-        stream_pages += len(re.findall(rb"/Type\s*/Page\b(?!s)", dec))
-
-    if stream_counts:
-        return max(1, max(stream_counts)), None
-    if stream_pages > 0:
-        return stream_pages, None
-
-    return 1, None
-
-
-def count_pages_from_range(page_range: str, max_pages: int) -> int:
-    pr = (page_range or "all").strip().lower()
-    if pr in ("", "all"):
-        return max(1, max_pages)
-    pages: set[int] = set()
-    for part in pr.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            bounds = part.split("-", 1)
-            if len(bounds) == 2 and bounds[0].strip().isdigit() and bounds[1].strip().isdigit():
-                start = max(1, int(bounds[0].strip()))
-                end = min(max_pages, int(bounds[1].strip()))
-                if start <= end:
-                    for p in range(start, end + 1):
-                        pages.add(p)
-        elif part.isdigit():
-            p = int(part)
-            if 1 <= p <= max_pages:
-                pages.add(p)
-    return len(pages) if pages else max(1, max_pages)
-
-
-def get_db() -> sqlite3.Connection:
+def get_db():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
 
-def init_db() -> None:
-    conn = get_db()
-    with conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                user_id TEXT PRIMARY KEY,
-                usn TEXT UNIQUE NOT NULL,
-                name TEXT NOT NULL,
-                email TEXT UNIQUE NOT NULL,
-                phone TEXT NOT NULL,
+def hash_pw(pw):
+    return hashlib.sha256(("smartprint_salt_" + pw).encode("utf-8")).hexdigest()
+
+
+def init_db():
+    with DB_LOCK:
+        conn = get_db()
+        c = conn.cursor()
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS students (
+                usn TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                email TEXT,
+                phone TEXT,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL,
-                phone_verified INTEGER NOT NULL DEFAULT 1,
-                due_balance INTEGER NOT NULL DEFAULT 0,
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS shop_settings (
+                role TEXT DEFAULT 'student',
+                pending_dues REAL DEFAULT 0.0,
+                created_at TEXT
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS otp_codes (
+                usn TEXT PRIMARY KEY,
+                otp TEXT NOT NULL,
+                email TEXT,
+                phone TEXT,
+                created_at REAL
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS uploaded_files (
+                value TEXT
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS files (
                 file_id TEXT PRIMARY KEY,
-                original_filename TEXT NOT NULL,
-                stored_path TEXT NOT NULL,
-                extension TEXT NOT NULL,
-                page_count INTEGER NOT NULL,
-                uploaded_by_usn TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS shared_notes (
-                note_id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                subject TEXT NOT NULL,
-                uploaded_by TEXT NOT NULL,
-                file_id TEXT NOT NULL,
-                filename TEXT NOT NULL,
-                page_count INTEGER NOT NULL,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS orders (
+                filename TEXT,
+                stored_path TEXT,
+                detected_pages INTEGER DEFAULT 1,
+                uploaded_at TEXT
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS orders (
                 order_id TEXT PRIMARY KEY,
-                token_no INTEGER NOT NULL,
-                order_date TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                usn TEXT NOT NULL,
-                user_name TEXT NOT NULL,
-                role TEXT NOT NULL,
-                priority_rank INTEGER NOT NULL,
-                priority_label TEXT NOT NULL,
-                urgent_fee INTEGER NOT NULL,
-                print_total INTEGER NOT NULL,
-                previous_due_snapshot INTEGER NOT NULL DEFAULT 0,
-                total_sheets INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL,
-                payment_method TEXT NOT NULL,
-                payment_status TEXT NOT NULL,
-                claimed_by TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS print_jobs (
+                token_num INTEGER,
+                usn TEXT,
+                student_name TEXT,
+                role TEXT DEFAULT 'student',
+                items_json TEXT,
+                print_total REAL DEFAULT 0.0,
+                finishing_total REAL DEFAULT 0.0,
+                previous_dues_added REAL DEFAULT 0.0,
+                grand_total REAL DEFAULT 0.0,
+                payment_method TEXT DEFAULT 'cash_counter',
+                payment_status TEXT DEFAULT 'unpaid',
+                status TEXT DEFAULT 'pending',
+                assigned_printer TEXT DEFAULT 'auto',
+                printed_by TEXT DEFAULT '',
+                feedback_rating INTEGER DEFAULT 0,
+                feedback_comment TEXT DEFAULT '',
+                created_at TEXT,
+                updated_at TEXT
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS print_jobs (
                 job_id TEXT PRIMARY KEY,
-                order_id TEXT NOT NULL,
-                file_id TEXT NOT NULL,
-                filename TEXT NOT NULL,
-                total_doc_pages INTEGER NOT NULL,
-                page_range TEXT NOT NULL,
-                selected_pages INTEGER NOT NULL,
-                color_mode TEXT NOT NULL,
-                duplex INTEGER NOT NULL,
-                pages_per_sheet INTEGER NOT NULL,
-                copies INTEGER NOT NULL,
-                sheets_needed INTEGER NOT NULL,
-                binding TEXT NOT NULL,
-                binding_copies INTEGER NOT NULL,
-                subtotal INTEGER NOT NULL,
-                print_status TEXT NOT NULL,
-                claimed_by TEXT,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY(order_id) REFERENCES orders(order_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS due_transactions (
-                tx_id TEXT PRIMARY KEY,
-                usn TEXT NOT NULL,
-                user_name TEXT NOT NULL,
-                tx_type TEXT NOT NULL,
-                amount INTEGER NOT NULL,
-                note TEXT NOT NULL,
-                tx_date TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS feedbacks (
-                feedback_id TEXT PRIMARY KEY,
-                order_id TEXT UNIQUE NOT NULL,
-                usn TEXT NOT NULL,
-                user_name TEXT NOT NULL,
-                rating INTEGER NOT NULL,
-                tags TEXT NOT NULL,
-                comment TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            """
+                order_id TEXT,
+                token_num INTEGER,
+                file_id TEXT,
+                filename TEXT,
+                color_mode TEXT DEFAULT 'bw',
+                duplex INTEGER DEFAULT 0,
+                copies INTEGER DEFAULT 1,
+                page_range TEXT DEFAULT 'all',
+                finishing TEXT DEFAULT 'none',
+                target_printer TEXT DEFAULT 'auto',
+                status TEXT DEFAULT 'queued',
+                claimed_by TEXT DEFAULT '',
+                created_at TEXT
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS agents (
+                printer_slot TEXT PRIMARY KEY,
+                pc_name TEXT,
+                windows_printer TEXT,
+                supported_modes TEXT,
+                last_seen REAL
+            )"""
         )
 
         defaults = {
-            "shop_status": "OPEN",
-            "credit_limit": "100",
-            "paper_sheets_left": "500",
-            "shopkeeper_user": "admin",
-            "shopkeeper_pass_hash": hash_pw("smartprint123"),
+            "shop_user": "admin",
+            "shop_pass": "smartprint123",
+            "bw_single_rate": "2.0",
+            "bw_duplex_rate": "3.0",
+            "color_single_rate": "10.0",
+            "color_duplex_rate": "18.0",
+            "spiral_rate": "30.0",
+            "lamination_rate": "20.0",
+            "paper_stock": "2500",
+            "printer_1_label": "Printer 1 • B&W Laser",
+            "printer_1_mode": "bw",
+            "printer_2_label": "Printer 2 • B&W Fast",
+            "printer_2_mode": "bw",
+            "printer_3_label": "Printer 3 • Colour InkTank",
+            "printer_3_mode": "color",
+            "printer_4_label": "Printer 4 • Colour HD",
+            "printer_4_mode": "color",
         }
         for k, v in defaults.items():
-            conn.execute("INSERT OR IGNORE INTO shop_settings (key, value) VALUES (?, ?)", (k, v))
+            c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO users (user_id, usn, name, email, phone, password_hash, role, phone_verified, due_balance, is_active, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+        # Seed demo faculty account
+        c.execute(
+            """INSERT OR IGNORE INTO students (usn, full_name, email, phone, password_hash, role, pending_dues, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 0.0, ?)""",
             (
-                "FAC-DEMO-1",
                 "FAC001",
-                "Prof. Sharma",
-                "prof.sharma@college.edu",
-                "9999900001",
+                "Prof. Campus Faculty",
+                "faculty@college.edu",
+                "9999999999",
                 hash_pw("faculty123"),
                 "faculty",
-                1,
-                0,
-                1,
-                now_iso(),
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             ),
         )
-    conn.close()
-
-
-init_db()
-
-
-def get_settings_sync() -> dict:
-    conn = get_db()
-    rows = conn.execute("SELECT key, value FROM shop_settings").fetchall()
-    conn.close()
-    d = {r["key"]: r["value"] for r in rows}
-    return {
-        "shop_status": d.get("shop_status", "OPEN"),
-        "credit_limit": int(d.get("credit_limit", "100")),
-        "paper_sheets_left": int(d.get("paper_sheets_left", "500")),
-    }
-
-
-def fetch_full_state_sync() -> dict:
-    conn = get_db()
-    orders = conn.execute(
-        "SELECT * FROM orders ORDER BY priority_rank ASC, created_at ASC"
-    ).fetchall()
-    jobs = conn.execute("SELECT * FROM print_jobs ORDER BY rowid ASC").fetchall()
-    notes = conn.execute("SELECT * FROM shared_notes ORDER BY created_at DESC").fetchall()
-    feedbacks = conn.execute("SELECT * FROM feedbacks ORDER BY created_at DESC").fetchall()
-    all_users = conn.execute("SELECT usn, due_balance FROM users").fetchall()
-    defaulters = conn.execute(
-        "SELECT user_id, usn, name, email, phone, due_balance FROM users WHERE due_balance > 0 ORDER BY due_balance DESC"
-    ).fetchall()
-    faculty_list = conn.execute(
-        "SELECT user_id, usn, name, email, phone, is_active FROM users WHERE role = 'faculty' ORDER BY name ASC"
-    ).fetchall()
-
-    tday = today_str()
-    cash_orders = conn.execute(
-        "SELECT COALESCE(SUM(print_total + urgent_fee), 0) AS s FROM orders WHERE order_date = ? AND payment_status = 'paid_cash'",
-        (tday,),
-    ).fetchone()["s"]
-    dues_added = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS s FROM due_transactions WHERE tx_date = ? AND tx_type IN ('unpaid_order', 'unclaimed_penalty')",
-        (tday,),
-    ).fetchone()["s"]
-    dues_recovered = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS s FROM due_transactions WHERE tx_date = ? AND tx_type = 'due_payment'",
-        (tday,),
-    ).fetchone()["s"]
-    completed_today = conn.execute(
-        "SELECT COUNT(*) AS c, COALESCE(SUM(total_sheets), 0) AS sh FROM orders WHERE order_date = ? AND status = 'completed'",
-        (tday,),
-    ).fetchone()
-    conn.close()
-
-    user_dues_map = {u["usn"]: int(u["due_balance"]) for u in all_users}
-
-    by_order: dict[str, list[dict]] = {}
-    for j in jobs:
-        jd = dict(j)
-        jd["duplex"] = bool(jd["duplex"])
-        by_order.setdefault(jd["order_id"], []).append(jd)
-
-    fb_by_order = {f["order_id"]: dict(f) for f in feedbacks}
-
-    order_list = []
-    for o in orders:
-        od = dict(o)
-        od["files"] = by_order.get(od["order_id"], [])
-        od["feedback"] = fb_by_order.get(od["order_id"])
-        od["current_user_due"] = user_dues_map.get(od["usn"], 0)
-        order_list.append(od)
-
-    fb_list = [dict(f) for f in feedbacks]
-    avg_rating = round(sum(f["rating"] for f in fb_list) / len(fb_list), 1) if fb_list else 0.0
-
-    return {
-        "settings": get_settings_sync(),
-        "orders": order_list,
-        "user_dues": user_dues_map,
-        "shared_notes": [dict(n) for n in notes],
-        "defaulters": [dict(d) for d in defaulters],
-        "faculty": [dict(f) for f in faculty_list],
-        "feedbacks": fb_list,
-        "avg_rating": avg_rating,
-        "daily_report": {
-            "date": tday,
-            "cash_collected": int(cash_orders) + int(dues_recovered),
-            "order_cash": int(cash_orders),
-            "dues_recovered": int(dues_recovered),
-            "new_dues_added": int(dues_added),
-            "orders_completed": int(completed_today["c"]),
-            "sheets_printed_today": int(completed_today["sh"]),
-        },
-    }
-
-
-def broadcast_state() -> None:
-    payload = json.dumps({"event": "state_update", "data": fetch_full_state_sync()})
-    with sse_lock:
-        for q in list(SSE_CLIENTS):
-            try:
-                q.put_nowait(payload)
-            except Exception:
-                pass
-
-
-def compute_file_item(spec: dict) -> dict:
-    total_doc_pages = max(1, int(spec.get("total_doc_pages", 1)))
-    page_range = (str(spec.get("page_range", "all")) or "all").strip() or "all"
-    selected_pages = count_pages_from_range(page_range, total_doc_pages)
-    pps = int(spec.get("pages_per_sheet", 1))
-    if pps not in (1, 2, 4, 6, 8):
-        pps = 1
-    duplex = bool(spec.get("duplex", True))
-    copies = max(1, int(spec.get("copies", 1)))
-    color_mode = "color" if spec.get("color_mode") == "color" else "bw"
-    binding = spec.get("binding", "none")
-    if binding not in ("none", "spiral", "assignment"):
-        binding = "none"
-    b_copies = max(0, int(spec.get("binding_copies", 0))) if binding != "none" else 0
-
-    eff_pages = (selected_pages + pps - 1) // pps
-    sheets_per_copy = (eff_pages + 1) // 2 if duplex else eff_pages
-    total_sheets = sheets_per_copy * copies
-    rate = 5 if color_mode == "color" else 1
-    print_cost = total_sheets * rate
-    b_rate = {"none": 0, "spiral": 30, "assignment": 10}[binding]
-    b_cost = b_copies * b_rate
-
-    return {
-        "file_id": str(spec.get("file_id", "")),
-        "filename": str(spec.get("filename", "file")),
-        "total_doc_pages": total_doc_pages,
-        "page_range": page_range,
-        "selected_pages": selected_pages,
-        "color_mode": color_mode,
-        "duplex": duplex,
-        "pages_per_sheet": pps,
-        "copies": copies,
-        "sheets_needed": total_sheets,
-        "binding": binding,
-        "binding_copies": b_copies,
-        "subtotal": print_cost + b_cost,
-    }
-
-
-def estimate_order_logic(usn: str, urgent: bool, files: list[dict]) -> dict:
-    conn = get_db()
-    user = conn.execute("SELECT role, due_balance FROM users WHERE usn=?", (usn.upper(),)).fetchone()
-    conn.close()
-    role = user["role"] if user else "student"
-    due_balance = int(user["due_balance"]) if user else 0
-
-    items = [compute_file_item(f) for f in files]
-    print_total = sum(x["subtotal"] for x in items)
-    total_sheets = sum(x["sheets_needed"] for x in items)
-
-    if role == "faculty":
-        rank, label, urgent_fee = 1, "Faculty Priority", 0
-    elif urgent:
-        rank, label, urgent_fee = 2, "Urgent Student", 10
-    else:
-        rank, label, urgent_fee = 3, "Normal Student", 0
-
-    return {
-        "priority_rank": rank,
-        "priority_label": label,
-        "urgent_fee": urgent_fee,
-        "print_total": print_total,
-        "previous_due": due_balance,
-        "grand_total_with_due": print_total + urgent_fee + due_balance,
-        "total_sheets": total_sheets,
-        "files": items,
-    }
-
-
-def save_uploaded_bytes(raw: bytes, filename: str, usn: str) -> tuple[dict, Optional[str]]:
-    if not raw:
-        return {}, "Uploaded file is empty."
-    filename = os.path.basename(filename or "document.pdf")
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "bin"
-    page_count = 1
-    if ext == "pdf":
-        page_count, err = detect_pdf_pages_pure_python(raw)
-        if err:
-            return {}, err
-
-    file_id = str(uuid4())
-    stored_path = os.path.join(UPLOAD_DIR, f"{file_id}.{ext}")
-    with open(stored_path, "wb") as out:
-        out.write(raw)
-
-    with db_lock:
-        conn = get_db()
-        with conn:
-            conn.execute(
-                "INSERT INTO uploaded_files VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (file_id, filename, stored_path, ext, page_count, usn.upper(), now_iso()),
-            )
+        conn.commit()
         conn.close()
 
-    return {"file_id": file_id, "filename": filename, "total_doc_pages": page_count}, None
+
+def get_settings_dict(conn):
+    rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    return {r["key"]: r["value"] for r in rows}
 
 
-class SmartPrintHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+def detect_pdf_pages(file_path, filename):
+    if not filename.lower().endswith(".pdf"):
+        return 1
+    try:
+        with open(file_path, "rb") as f:
+            raw = f.read()
+        # Look for /Count N in Pages dictionary first
+        counts = re.findall(rb"/Type\s*/Pages\b[^>]*?/Count\s+(\d+)", raw, re.DOTALL)
+        if counts:
+            vals = [int(x) for x in counts if int(x) > 0]
+            if vals:
+                return max(vals)
+        # Fallback: count individual /Type /Page objects
+        pages = re.findall(rb"/Type\s*/Page\b(?!s)", raw)
+        if pages:
+            return len(pages)
+    except Exception:
+        pass
+    return 1
 
+
+def parse_page_range(range_str, total_pages):
+    total_pages = max(1, int(total_pages))
+    raw = (range_str or "").strip().lower()
+    if not raw or raw == "all":
+        return total_pages, "all"
+
+    selected = set()
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    for part in parts:
+        if "-" in part:
+            bounds = part.split("-", 1)
+            try:
+                start = max(1, min(total_pages, int(bounds[0].strip())))
+                end = max(1, min(total_pages, int(bounds[1].strip())))
+                if start > end:
+                    start, end = end, start
+                for p in range(start, end + 1):
+                    selected.add(p)
+            except ValueError:
+                continue
+        else:
+            try:
+                p = int(part)
+                if 1 <= p <= total_pages:
+                    selected.add(p)
+            except ValueError:
+                continue
+
+    if not selected:
+        return total_pages, "all"
+
+    # Build normalized string
+    sorted_p = sorted(selected)
+    ranges = []
+    start = prev = sorted_p[0]
+    for p in sorted_p[1:]:
+        if p == prev + 1:
+            prev = p
+        else:
+            ranges.append(f"{start}-{prev}" if start != prev else f"{start}")
+            start = prev = p
+    ranges.append(f"{start}-{prev}" if start != prev else f"{start}")
+    return len(sorted_p), ",".join(ranges)
+
+
+class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _send_json(self, data: dict, status: int = 200) -> None:
+    def send_json(self, data, status=200):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Shopkeeper-Token")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self, filepath: str) -> None:
+    def send_html_file(self, filepath):
+        if not os.path.exists(filepath):
+            self.send_error(404, "Page not found")
+            return
         with open(filepath, "rb") as f:
-            body = f.read()
+            content = f.read()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(content)
 
-    def _read_body(self) -> bytes:
-        length = int(self.headers.get("Content-Length", "0"))
-        return self.rfile.read(length) if length > 0 else b""
-
-    def _read_json(self) -> dict:
-        raw = self._read_body()
-        if not raw:
+    def read_json_body(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0:
             return {}
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except Exception:
-            return {}
-
-    def _check_shopkeeper(self) -> bool:
-        token = self.headers.get("X-Shopkeeper-Token", "")
-        if not token or token not in SHOPKEEPER_SESSIONS:
-            self._send_json({"detail": "Shopkeeper login required."}, 401)
-            return False
-        return True
-
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Shopkeeper-Token")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        raw = self.rfile.read(length).decode("utf-8")
+        return json.loads(raw) if raw else {}
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/" or path == "/index.html":
-            return self._send_html(os.path.join(STATIC_DIR, "student.html"))
-
+            return self.send_html_file(os.path.join(STATIC_DIR, "student.html"))
         if path == "/shopkeeper":
-            return self._send_html(os.path.join(STATIC_DIR, "shopkeeper.html"))
+            return self.send_html_file(os.path.join(STATIC_DIR, "shopkeeper.html"))
 
-        if path == "/health":
-            return self._send_json({"status": "ok"})
-
-        if path == "/events":
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-
-            q: queue.Queue = queue.Queue()
-            with sse_lock:
-                SSE_CLIENTS.append(q)
-            try:
-                initial = json.dumps({"event": "state_update", "data": fetch_full_state_sync()})
-                self.wfile.write(f"data: {initial}\n\n".encode("utf-8"))
-                self.wfile.flush()
-                while True:
-                    try:
-                        msg = q.get(timeout=15.0)
-                        self.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
-                        self.wfile.flush()
-                    except queue.Empty:
-                        self.wfile.write(b": heartbeat\n\n")
-                        self.wfile.flush()
-            except Exception:
-                pass
-            finally:
-                with sse_lock:
-                    if q in SSE_CLIENTS:
-                        SSE_CLIENTS.remove(q)
-            return
-
-        if path == "/api/shopkeeper/info":
-            if not self._check_shopkeeper():
-                return
-            host_hdr = self.headers.get("Host", "")
-            proto = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
-            if host_hdr and not host_hdr.startswith("localhost") and not host_hdr.startswith("127.0.0.1"):
-                base_url = f"{proto}://{host_hdr}"
-            else:
-                ip = get_lan_ip()
-                port = os.getenv("PORT", "8000")
-                base_url = f"http://{ip}:{port}"
-            return self._send_json({
-                "student_url": f"{base_url}/",
-                "shopkeeper_url": f"{base_url}/shopkeeper",
-                "connected_clients": len(SSE_CLIENTS),
-            })
-
-        m_user = re.fullmatch(r"/api/users/([^/]+)", path)
-        if m_user:
-            usn = urllib.parse.unquote(m_user.group(1)).strip().upper()
-            conn = get_db()
-            row = conn.execute(
-                "SELECT user_id, usn, name, email, phone, role, due_balance, is_active FROM users WHERE usn = ?",
-                (usn,),
-            ).fetchone()
-            conn.close()
-            if not row:
-                return self._send_json({"detail": "User not found."}, 404)
-            return self._send_json({"user": dict(row)})
-
-        m_dl = re.fullmatch(r"/api/files/([^/]+)/download", path)
-        if m_dl:
-            file_id = m_dl.group(1)
-            conn = get_db()
-            row = conn.execute(
-                "SELECT original_filename, stored_path FROM uploaded_files WHERE file_id=?", (file_id,)
-            ).fetchone()
-            conn.close()
-            if not row or not os.path.exists(row["stored_path"]):
-                return self._send_json({"detail": "File not found."}, 404)
-            with open(row["stored_path"], "rb") as f:
-                data = f.read()
-            ctype, _ = mimetypes.guess_type(row["original_filename"])
-            self.send_response(200)
-            self.send_header("Content-Type", ctype or "application/octet-stream")
-            self.send_header("Content-Disposition", f'inline; filename="{row["original_filename"]}"')
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
-
-        self._send_json({"detail": "Not found"}, 404)
-
-    def do_DELETE(self):
-        parsed = urllib.parse.urlparse(self.path)
-        m_note = re.fullmatch(r"/api/shared-notes/([^/]+)", parsed.path)
-        if m_note:
-            if not self._check_shopkeeper():
-                return
-            note_id = m_note.group(1)
-            with db_lock:
+        if path == "/api/public-config":
+            with DB_LOCK:
                 conn = get_db()
-                with conn:
-                    conn.execute("DELETE FROM shared_notes WHERE note_id=?", (note_id,))
+                st = get_settings_dict(conn)
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
-        self._send_json({"detail": "Not found"}, 404)
+            return self.send_json(
+                {
+                    "ok": True,
+                    "rates": {
+                        "bw_single": float(st.get("bw_single_rate", 2.0)),
+                        "bw_duplex": float(st.get("bw_duplex_rate", 3.0)),
+                        "color_single": float(st.get("color_single_rate", 10.0)),
+                        "color_duplex": float(st.get("color_duplex_rate", 18.0)),
+                        "spiral": float(st.get("spiral_rate", 30.0)),
+                        "lamination": float(st.get("lamination_rate", 20.0)),
+                    },
+                }
+            )
+
+        if path == "/api/student/state":
+            usn = (qs.get("usn", [""])[0]).strip().upper()
+            if not usn:
+                return self.send_json({"ok": False, "error": "USN required"}, 400)
+            with DB_LOCK:
+                conn = get_db()
+                stu = conn.execute("SELECT * FROM students WHERE usn = ?", (usn,)).fetchone()
+                if not stu:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Student not found"}, 404)
+                orders = conn.execute(
+                    "SELECT * FROM orders WHERE usn = ? ORDER BY created_at DESC LIMIT 30",
+                    (usn,),
+                ).fetchall()
+                st = get_settings_dict(conn)
+                conn.close()
+            order_list = []
+            for o in orders:
+                d = dict(o)
+                d["items"] = json.loads(d.get("items_json") or "[]")
+                order_list.append(d)
+            return self.send_json(
+                {
+                    "ok": True,
+                    "student": {
+                        "usn": stu["usn"],
+                        "full_name": stu["full_name"],
+                        "email": stu["email"],
+                        "phone": stu["phone"],
+                        "role": stu["role"],
+                        "pending_dues": round(float(stu["pending_dues"] or 0.0), 2),
+                    },
+                    "orders": order_list,
+                    "rates": {
+                        "bw_single": float(st.get("bw_single_rate", 2.0)),
+                        "bw_duplex": float(st.get("bw_duplex_rate", 3.0)),
+                        "color_single": float(st.get("color_single_rate", 10.0)),
+                        "color_duplex": float(st.get("color_duplex_rate", 18.0)),
+                        "spiral": float(st.get("spiral_rate", 30.0)),
+                        "lamination": float(st.get("lamination_rate", 20.0)),
+                    },
+                }
+            )
+
+        if path == "/api/shopkeeper/state":
+            with DB_LOCK:
+                conn = get_db()
+                st = get_settings_dict(conn)
+                orders = conn.execute(
+                    "SELECT * FROM orders ORDER BY created_at DESC LIMIT 120"
+                ).fetchall()
+                dues_students = conn.execute(
+                    "SELECT usn, full_name, phone, pending_dues FROM students WHERE pending_dues > 0.01 ORDER BY pending_dues DESC"
+                ).fetchall()
+                agents_rows = conn.execute("SELECT * FROM agents").fetchall()
+                conn.close()
+
+            now_ts = time.time()
+            agents_map = {}
+            for a in agents_rows:
+                online = (now_ts - float(a["last_seen"] or 0)) < 12.0
+                agents_map[a["printer_slot"]] = {
+                    "online": online,
+                    "pc_name": a["pc_name"],
+                    "windows_printer": a["windows_printer"],
+                    "supported_modes": a["supported_modes"],
+                }
+
+            printers = []
+            for idx in range(1, 5):
+                slot = f"PRINTER-{idx}"
+                ag = agents_map.get(slot, {"online": False, "pc_name": "", "windows_printer": ""})
+                printers.append(
+                    {
+                        "slot": slot,
+                        "num": idx,
+                        "label": st.get(f"printer_{idx}_label", f"Printer {idx}"),
+                        "mode": st.get(f"printer_{idx}_mode", "bw" if idx <= 2 else "color"),
+                        "online": ag["online"],
+                        "pc_name": ag.get("pc_name", ""),
+                        "windows_printer": ag.get("windows_printer", ""),
+                    }
+                )
+
+            order_list = []
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            cash_today = 0.0
+            pending_count = 0
+            printing_count = 0
+            for o in orders:
+                d = dict(o)
+                d["items"] = json.loads(d.get("items_json") or "[]")
+                order_list.append(d)
+                if d["status"] == "pending":
+                    pending_count += 1
+                elif d["status"] == "printing":
+                    printing_count += 1
+                if d["payment_status"] == "paid" and (d.get("updated_at") or "").startswith(today_str):
+                    cash_today += float(d["grand_total"] or 0.0)
+
+            total_unpaid_dues = sum(float(s["pending_dues"] or 0.0) for s in dues_students)
+
+            return self.send_json(
+                {
+                    "ok": True,
+                    "stats": {
+                        "pending_count": pending_count,
+                        "printing_count": printing_count,
+                        "cash_today": round(cash_today, 2),
+                        "total_unpaid_dues": round(total_unpaid_dues, 2),
+                        "paper_stock": int(float(st.get("paper_stock", 2500))),
+                    },
+                    "printers": printers,
+                    "orders": order_list,
+                    "dues_ledger": [dict(s) for s in dues_students],
+                    "settings": {
+                        "shop_user": st.get("shop_user", "admin"),
+                        "bw_single_rate": float(st.get("bw_single_rate", 2.0)),
+                        "bw_duplex_rate": float(st.get("bw_duplex_rate", 3.0)),
+                        "color_single_rate": float(st.get("color_single_rate", 10.0)),
+                        "color_duplex_rate": float(st.get("color_duplex_rate", 18.0)),
+                        "spiral_rate": float(st.get("spiral_rate", 30.0)),
+                        "lamination_rate": float(st.get("lamination_rate", 20.0)),
+                        "paper_stock": int(float(st.get("paper_stock", 2500))),
+                        "printer_1_label": st.get("printer_1_label", "Printer 1 • B&W Laser"),
+                        "printer_1_mode": st.get("printer_1_mode", "bw"),
+                        "printer_2_label": st.get("printer_2_label", "Printer 2 • B&W Fast"),
+                        "printer_2_mode": st.get("printer_2_mode", "bw"),
+                        "printer_3_label": st.get("printer_3_label", "Printer 3 • Colour InkTank"),
+                        "printer_3_mode": st.get("printer_3_mode", "color"),
+                        "printer_4_label": st.get("printer_4_label", "Printer 4 • Colour HD"),
+                        "printer_4_mode": st.get("printer_4_mode", "color"),
+                    },
+                }
+            )
+
+        if path.startswith("/api/files/"):
+            file_id = path.split("/api/files/", 1)[1].strip()
+            with DB_LOCK:
+                conn = get_db()
+                row = conn.execute("SELECT * FROM files WHERE file_id = ?", (file_id,)).fetchone()
+                conn.close()
+            if not row or not os.path.exists(row["stored_path"]):
+                return self.send_error(404, "File not found")
+            with open(row["stored_path"], "rb") as f:
+                blob = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{row["filename"]}"')
+            self.send_header("Content-Length", str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
+
+        self.send_error(404, "Not found")
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        qs = urllib.parse.parse_qs(parsed.query)
 
-        if path == "/api/files/inspect":
-            raw = self._read_body()
-            filename = qs.get("filename", ["document.pdf"])[0]
-            usn = qs.get("usn", [""])[0]
-            info, err = save_uploaded_bytes(raw, filename, usn)
-            if err:
-                return self._send_json({"detail": err}, 400)
-            return self._send_json(info)
+        # File Upload Endpoint
+        if path == "/api/upload":
+            ctype, pdict = cgi.parse_header(self.headers.get("Content-Type", ""))
+            if ctype != "multipart/form-data":
+                return self.send_json({"ok": False, "error": "Multipart form required"}, 400)
+            pdict["boundary"] = bytes(pdict["boundary"], "utf-8")
+            form = cgi.FieldStorage(
+                fp=self.rfile,
+                headers=self.headers,
+                environ={"REQUEST_METHOD": "POST", "CONTENT_TYPE": self.headers["Content-Type"]},
+            )
+            if "file" not in form:
+                return self.send_json({"ok": False, "error": "No file uploaded"}, 400)
+            file_item = form["file"]
+            orig_name = os.path.basename(file_item.filename or "document.pdf")
+            file_id = uuid.uuid4().hex[:12]
+            stored_path = os.path.join(UPLOAD_DIR, f"{file_id}_{orig_name}")
+            with open(stored_path, "wb") as out:
+                out.write(file_item.file.read())
 
-        if path == "/api/shared-notes":
-            raw = self._read_body()
-            filename = qs.get("filename", ["notes.pdf"])[0]
-            title = qs.get("title", ["Shared Notes"])[0].strip()
-            subject = qs.get("subject", ["General"])[0].strip()
-            uploaded_by = qs.get("uploaded_by", ["Faculty"])[0].strip()
-            info, err = save_uploaded_bytes(raw, filename, uploaded_by)
-            if err:
-                return self._send_json({"detail": err}, 400)
-            note_id = f"NOTE-{uuid4().hex[:8].upper()}"
-            with db_lock:
+            detected_pages = detect_pdf_pages(stored_path, orig_name)
+            with DB_LOCK:
                 conn = get_db()
-                with conn:
-                    conn.execute(
-                        "INSERT INTO shared_notes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (note_id, title, subject, uploaded_by, info["file_id"], info["filename"], info["total_doc_pages"], now_iso()),
-                    )
+                conn.execute(
+                    "INSERT INTO files (file_id, filename, stored_path, detected_pages, uploaded_at) VALUES (?, ?, ?, ?, ?)",
+                    (file_id, orig_name, stored_path, detected_pages, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"note_id": note_id})
 
-        body = self._read_json()
-
-        # Auth: Send OTP
-        if path == "/api/auth/send-otp":
-            email = str(body.get("email", "")).strip().lower()
-            phone = re.sub(r"\D", "", str(body.get("phone", "")))
-            if not email.endswith("@gmail.com"):
-                return self._send_json({"detail": "Please enter a valid @gmail.com address."}, 400)
-            if len(phone) < 10:
-                return self._send_json({"detail": "Please enter a valid 10-digit phone number."}, 400)
-            otp = str(random.randint(100000, 999999))
-            OTP_STORE[phone] = {"otp": otp, "email": email}
-            print(f"[SMARTPRINT OTP] Phone={phone} | Email={email} | OTP={otp}")
-            return self._send_json({"message": "OTP sent!", "demo_otp": otp})
-
-        # Auth: Register
-        if path == "/api/auth/register":
-            usn = str(body.get("usn", "")).strip().upper()
-            name = str(body.get("name", "")).strip()
-            email = str(body.get("email", "")).strip().lower()
-            phone = re.sub(r"\D", "", str(body.get("phone", "")))
-            otp = str(body.get("otp", "")).strip()
-            password = str(body.get("password", ""))
-            if len(usn) < 3 or not name or len(password) < 4:
-                return self._send_json({"detail": "Enter valid USN, Name, and Password (min 4 chars)."}, 400)
-            if not email.endswith("@gmail.com"):
-                return self._send_json({"detail": "Student registration requires a valid @gmail.com email."}, 400)
-            saved = OTP_STORE.get(phone)
-            if not saved or saved["otp"] != otp:
-                return self._send_json({"detail": "Invalid or expired OTP. Please request a new OTP."}, 400)
-
-            with db_lock:
-                conn = get_db()
-                if conn.execute("SELECT 1 FROM users WHERE usn=? OR email=?", (usn, email)).fetchone():
-                    conn.close()
-                    return self._send_json({"detail": "USN or Gmail is already registered. Please log in."}, 400)
-                uid = f"USR-{uuid4().hex[:8].upper()}"
-                with conn:
-                    conn.execute(
-                        "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, 'student', 1, 0, 1, ?)",
-                        (uid, usn, name, email, phone, hash_pw(password), now_iso()),
-                    )
-                conn.close()
-            OTP_STORE.pop(phone, None)
-            broadcast_state()
-            return self._send_json({
-                "user": {"user_id": uid, "usn": usn, "name": name, "email": email, "phone": phone, "role": "student", "due_balance": 0}
-            })
-
-        # Auth: Login
-        if path == "/api/auth/login":
-            usn = str(body.get("usn", "")).strip().upper()
-            name = str(body.get("name", "")).strip()
-            password = str(body.get("password", ""))
-            conn = get_db()
-            row = conn.execute("SELECT * FROM users WHERE usn=?", (usn,)).fetchone()
-            conn.close()
-            if not row:
-                return self._send_json({"detail": "Account not found. Please register once with Gmail & OTP."}, 401)
-            if not row["is_active"]:
-                return self._send_json({"detail": "This account has been deactivated by the shopkeeper."}, 403)
-            if row["password_hash"] != hash_pw(password):
-                return self._send_json({"detail": "Incorrect password."}, 401)
-            if name:
-                if name.lower() != row["name"].strip().lower() and name.lower() not in row["name"].strip().lower():
-                    return self._send_json({"detail": "Name does not match the registered USN."}, 401)
-            return self._send_json({
-                "user": {
-                    "user_id": row["user_id"], "usn": row["usn"], "name": row["name"],
-                    "email": row["email"], "phone": row["phone"], "role": row["role"], "due_balance": row["due_balance"]
+            return self.send_json(
+                {
+                    "ok": True,
+                    "file_id": file_id,
+                    "filename": orig_name,
+                    "detected_pages": detected_pages,
                 }
-            })
+            )
 
-        # Shopkeeper Auth
+        data = self.read_json_body()
+
+        # Student Registration: Send One-Time OTP
+        if path == "/api/auth/send-otp":
+            usn = (data.get("usn") or "").strip().upper()
+            email = (data.get("email") or "").strip()
+            phone = (data.get("phone") or "").strip()
+            if not usn or not email or not phone:
+                return self.send_json({"ok": False, "error": "Enter USN, Gmail, and Phone number"}, 400)
+            with DB_LOCK:
+                conn = get_db()
+                exists = conn.execute("SELECT usn FROM students WHERE usn = ?", (usn,)).fetchone()
+                if exists:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "USN already registered. Please sign in with your password."}, 400)
+                otp = f"{random.randint(100000, 999999)}"
+                conn.execute(
+                    "INSERT OR REPLACE INTO otp_codes (usn, otp, email, phone, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (usn, otp, email, phone, time.time()),
+                )
+                conn.commit()
+                conn.close()
+            return self.send_json(
+                {
+                    "ok": True,
+                    "message": f"One-time verification code generated for {email} & {phone}",
+                    "demo_otp": otp,
+                }
+            )
+
+        # Student Registration: Complete Setup
+        if path == "/api/auth/register":
+            usn = (data.get("usn") or "").strip().upper()
+            full_name = (data.get("full_name") or "").strip()
+            email = (data.get("email") or "").strip()
+            phone = (data.get("phone") or "").strip()
+            otp = (data.get("otp") or "").strip()
+            password = (data.get("password") or "").strip()
+            if not (usn and full_name and otp and password):
+                return self.send_json({"ok": False, "error": "All fields are required"}, 400)
+            with DB_LOCK:
+                conn = get_db()
+                row = conn.execute("SELECT * FROM otp_codes WHERE usn = ?", (usn,)).fetchone()
+                if not row or row["otp"] != otp:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Invalid verification OTP"}, 400)
+                conn.execute(
+                    """INSERT INTO students (usn, full_name, email, phone, password_hash, role, pending_dues, created_at)
+                       VALUES (?, ?, ?, ?, ?, 'student', 0.0, ?)""",
+                    (usn, full_name, email, phone, hash_pw(password), datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                )
+                conn.execute("DELETE FROM otp_codes WHERE usn = ?", (usn,))
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True})
+
+        # Student / Faculty Login
+        if path == "/api/auth/login":
+            usn = (data.get("usn") or "").strip().upper()
+            password = (data.get("password") or "").strip()
+            with DB_LOCK:
+                conn = get_db()
+                stu = conn.execute("SELECT * FROM students WHERE usn = ?", (usn,)).fetchone()
+                conn.close()
+            if not stu or stu["password_hash"] != hash_pw(password):
+                return self.send_json({"ok": False, "error": "Invalid USN or Password"}, 401)
+            return self.send_json(
+                {
+                    "ok": True,
+                    "student": {
+                        "usn": stu["usn"],
+                        "full_name": stu["full_name"],
+                        "role": stu["role"],
+                        "pending_dues": round(float(stu["pending_dues"] or 0.0), 2),
+                    },
+                }
+            )
+
+        # Shopkeeper Login
         if path == "/api/shopkeeper/login":
-            username = str(body.get("username", "")).strip()
-            password = str(body.get("password", ""))
-            conn = get_db()
-            u = conn.execute("SELECT value FROM shop_settings WHERE key='shopkeeper_user'").fetchone()["value"]
-            p = conn.execute("SELECT value FROM shop_settings WHERE key='shopkeeper_pass_hash'").fetchone()["value"]
-            conn.close()
-            if username != u or hash_pw(password) != p:
-                return self._send_json({"detail": "Invalid shopkeeper username or password."}, 401)
-            token = secrets.token_hex(24)
-            SHOPKEEPER_SESSIONS.add(token)
-            return self._send_json({"authenticated": True, "username": u, "token": token})
-
-        if path == "/api/shopkeeper/logout":
-            token = self.headers.get("X-Shopkeeper-Token", "")
-            SHOPKEEPER_SESSIONS.discard(token)
-            return self._send_json({"ok": True})
-
-        if path == "/api/shopkeeper/credentials":
-            if not self._check_shopkeeper():
-                return
-            cur_pw = str(body.get("current_password", ""))
-            new_u = str(body.get("new_username", "")).strip()
-            new_p = str(body.get("new_password", ""))
-            if len(new_u) < 3 or len(new_p) < 4:
-                return self._send_json({"detail": "Username (min 3 chars) and password (min 4 chars) required."}, 400)
-            with db_lock:
+            user = (data.get("username") or "").strip()
+            pw = (data.get("password") or "").strip()
+            with DB_LOCK:
                 conn = get_db()
-                cur_hash = conn.execute("SELECT value FROM shop_settings WHERE key='shopkeeper_pass_hash'").fetchone()["value"]
-                if hash_pw(cur_pw) != cur_hash:
+                st = get_settings_dict(conn)
+                conn.close()
+            if user == st.get("shop_user", "admin") and pw == st.get("shop_pass", "smartprint123"):
+                return self.send_json({"ok": True})
+            return self.send_json({"ok": False, "error": "Invalid shopkeeper credentials"}, 401)
+
+        # Place New Print Order (with Page Ranges + Spiral Binding / Lamination + Khata Carryover)
+        if path == "/api/orders/create":
+            usn = (data.get("usn") or "").strip().upper()
+            items = data.get("items") or []
+            pay_method = data.get("payment_method") or "cash_counter"
+            if not usn or not items:
+                return self.send_json({"ok": False, "error": "Please upload at least one document"}, 400)
+
+            with DB_LOCK:
+                conn = get_db()
+                stu = conn.execute("SELECT * FROM students WHERE usn = ?", (usn,)).fetchone()
+                if not stu:
                     conn.close()
-                    return self._send_json({"detail": "Current password is incorrect."}, 401)
-                with conn:
-                    conn.execute("UPDATE shop_settings SET value=? WHERE key='shopkeeper_user'", (new_u,))
-                    conn.execute("UPDATE shop_settings SET value=? WHERE key='shopkeeper_pass_hash'", (hash_pw(new_p),))
-                conn.close()
-            return self._send_json({"ok": True, "username": new_u})
+                    return self.send_json({"ok": False, "error": "Student account not found"}, 404)
 
-        if path == "/api/shopkeeper/faculty":
-            if not self._check_shopkeeper():
-                return
-            usn = str(body.get("usn", "")).strip().upper()
-            name = str(body.get("name", "")).strip()
-            email = str(body.get("email", "")).strip().lower()
-            phone = str(body.get("phone", "")).strip()
-            password = str(body.get("password", ""))
-            if not usn or not name or not email or len(password) < 4:
-                return self._send_json({"detail": "Fill all faculty fields (password min 4 chars)."}, 400)
-            with db_lock:
-                conn = get_db()
-                if conn.execute("SELECT 1 FROM users WHERE usn=? OR email=?", (usn, email)).fetchone():
+                st = get_settings_dict(conn)
+                bw_s = float(st.get("bw_single_rate", 2.0))
+                bw_d = float(st.get("bw_duplex_rate", 3.0))
+                col_s = float(st.get("color_single_rate", 10.0))
+                col_d = float(st.get("color_duplex_rate", 18.0))
+                spiral_rate = float(st.get("spiral_rate", 30.0))
+                lam_rate = float(st.get("lamination_rate", 20.0))
+
+                is_faculty = stu["role"] == "faculty"
+                print_total = 0.0
+                finishing_total = 0.0
+                processed_items = []
+
+                for it in items:
+                    fid = it.get("file_id")
+                    frow = conn.execute("SELECT * FROM files WHERE file_id = ?", (fid,)).fetchone()
+                    if not frow:
+                        continue
+                    det_pages = max(1, int(it.get("detected_pages") or frow["detected_pages"] or 1))
+                    range_mode = it.get("page_range_mode", "all")
+                    raw_range = it.get("page_range", "all") if range_mode == "custom" else "all"
+                    sel_pages, norm_range = parse_page_range(raw_range, det_pages)
+
+                    color_mode = "color" if it.get("color_mode") == "color" else "bw"
+                    duplex = bool(it.get("duplex", False))
+                    copies = max(1, min(200, int(it.get("copies", 1))))
+                    finishing = it.get("finishing", "none")
+
+                    if is_faculty:
+                        p_cost = 0.0
+                        f_cost = 0.0
+                    else:
+                        if color_mode == "bw":
+                            if duplex:
+                                sheets = (sel_pages + 1) // 2
+                                rate = bw_d
+                                p_cost = sheets * rate * copies
+                            else:
+                                p_cost = sel_pages * bw_s * copies
+                        else:
+                            if duplex:
+                                sheets = (sel_pages + 1) // 2
+                                rate = col_d
+                                p_cost = sheets * rate * copies
+                            else:
+                                p_cost = sel_pages * col_s * copies
+
+                        if finishing == "spiral":
+                            f_cost = spiral_rate * copies
+                        elif finishing == "lamination":
+                            f_cost = lam_rate * copies
+                        else:
+                            f_cost = 0.0
+
+                    print_total += p_cost
+                    finishing_total += f_cost
+                    processed_items.append(
+                        {
+                            "file_id": fid,
+                            "filename": frow["filename"],
+                            "detected_pages": det_pages,
+                            "page_range_mode": range_mode,
+                            "page_range": norm_range,
+                            "selected_pages": sel_pages,
+                            "color_mode": color_mode,
+                            "duplex": duplex,
+                            "copies": copies,
+                            "finishing": finishing,
+                            "item_price": round(p_cost + f_cost, 2),
+                        }
+                    )
+
+                if not processed_items:
                     conn.close()
-                    return self._send_json({"detail": "Faculty ID or Email already exists."}, 400)
-                with conn:
+                    return self.send_json({"ok": False, "error": "Uploaded files missing"}, 400)
+
+                prev_dues = 0.0 if is_faculty else round(float(stu["pending_dues"] or 0.0), 2)
+                grand_total = round(print_total + finishing_total + prev_dues, 2)
+
+                # Generate sequential daily pickup token
+                today_prefix = datetime.now().strftime("%Y-%m-%d")
+                cnt_row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM orders WHERE created_at LIKE ?",
+                    (f"{today_prefix}%",),
+                ).fetchone()
+                token_num = int(cnt_row["cnt"] or 0) + 1
+                order_id = f"ORD-{random.randint(10000, 99999)}"
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+                # Update student's total unpaid balance
+                if not is_faculty:
                     conn.execute(
-                        "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, 'faculty', 1, 0, 1, ?)",
-                        (f"FAC-{uuid4().hex[:8].upper()}", usn, name, email, phone, hash_pw(password), now_iso()),
+                        "UPDATE students SET pending_dues = ? WHERE usn = ?",
+                        (grand_total, usn),
                     )
-                conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
 
-        m_ftog = re.fullmatch(r"/api/shopkeeper/faculty/([^/]+)/toggle", path)
-        if m_ftog:
-            if not self._check_shopkeeper():
-                return
-            usn = urllib.parse.unquote(m_ftog.group(1)).upper()
-            with db_lock:
+                conn.execute(
+                    """INSERT INTO orders (
+                        order_id, token_num, usn, student_name, role, items_json,
+                        print_total, finishing_total, previous_dues_added, grand_total,
+                        payment_method, payment_status, status, assigned_printer,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'auto', ?, ?)""",
+                    (
+                        order_id,
+                        token_num,
+                        usn,
+                        stu["full_name"],
+                        stu["role"],
+                        json.dumps(processed_items),
+                        round(print_total, 2),
+                        round(finishing_total, 2),
+                        prev_dues,
+                        grand_total,
+                        pay_method,
+                        "paid" if is_faculty else "unpaid",
+                        now_str,
+                        now_str,
+                    ),
+                )
+                conn.commit()
+                conn.close()
+
+            return self.send_json(
+                {
+                    "ok": True,
+                    "order_id": order_id,
+                    "token_num": token_num,
+                    "grand_total": grand_total,
+                }
+            )
+
+        # Student Cancel Pending Order
+        if path == "/api/orders/cancel":
+            order_id = (data.get("order_id") or "").strip()
+            usn = (data.get("usn") or "").strip().upper()
+            with DB_LOCK:
                 conn = get_db()
-                with conn:
+                ord_row = conn.execute(
+                    "SELECT * FROM orders WHERE order_id = ? AND usn = ?", (order_id, usn)
+                ).fetchone()
+                if not ord_row or ord_row["status"] != "pending":
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Only pending orders can be cancelled"}, 400)
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE order_id = ?",
+                    (now_str, order_id),
+                )
+                # Restore student's previous dues (remove current order's print + finishing charges)
+                if ord_row["payment_status"] == "unpaid" and ord_row["role"] != "faculty":
                     conn.execute(
-                        "UPDATE users SET is_active = CASE WHEN is_active=1 THEN 0 ELSE 1 END WHERE usn=? AND role='faculty'",
-                        (usn,),
+                        "UPDATE students SET pending_dues = ? WHERE usn = ?",
+                        (float(ord_row["previous_dues_added"] or 0.0), usn),
                     )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
+            return self.send_json({"ok": True})
 
-        if path == "/api/shopkeeper/settings":
-            if not self._check_shopkeeper():
-                return
-            with db_lock:
+        # Student Submit Feedback
+        if path == "/api/orders/feedback":
+            order_id = (data.get("order_id") or "").strip()
+            rating = max(1, min(5, int(data.get("rating") or 5)))
+            comment = (data.get("comment") or "").strip()
+            with DB_LOCK:
                 conn = get_db()
-                with conn:
-                    if body.get("shop_status") in ("OPEN", "BREAK", "CLOSED"):
-                        conn.execute("UPDATE shop_settings SET value=? WHERE key='shop_status'", (body["shop_status"],))
-                    if body.get("credit_limit") is not None:
-                        conn.execute("UPDATE shop_settings SET value=? WHERE key='credit_limit'", (str(max(0, int(body["credit_limit"]))),))
-                    if body.get("add_reams"):
-                        cur = int(conn.execute("SELECT value FROM shop_settings WHERE key='paper_sheets_left'").fetchone()["value"])
-                        conn.execute("UPDATE shop_settings SET value=? WHERE key='paper_sheets_left'", (str(cur + int(body["add_reams"]) * 500),))
+                conn.execute(
+                    "UPDATE orders SET feedback_rating = ?, feedback_comment = ? WHERE order_id = ?",
+                    (rating, comment, order_id),
+                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
+            return self.send_json({"ok": True})
 
-        # Order Estimation & Creation
-        if path == "/api/orders/estimate":
-            usn = str(body.get("usn", ""))
-            urgent = bool(body.get("urgent", False))
-            files = body.get("files", [])
-            return self._send_json(estimate_order_logic(usn, urgent, files))
-
-        if path == "/api/orders":
-            files = body.get("files", [])
-            if not files:
-                return self._send_json({"detail": "Please upload at least one file."}, 400)
-            settings = get_settings_sync()
-            if settings["shop_status"] == "CLOSED":
-                return self._send_json({"detail": "Shop is currently CLOSED. Please try again later."}, 400)
-            usn = str(body.get("usn", "")).strip().upper()
-            urgent = bool(body.get("urgent", False))
-            pay_method = "online_demo" if body.get("payment_method") == "online_demo" else "cash"
-
-            conn = get_db()
-            user = conn.execute("SELECT * FROM users WHERE usn=?", (usn,)).fetchone()
-            conn.close()
-            if not user:
-                return self._send_json({"detail": "Account not found."}, 404)
-            if user["role"] == "student" and int(user["due_balance"]) > settings["credit_limit"]:
-                return self._send_json({
-                    "detail": f"Order blocked: Your unpaid due (₹{user['due_balance']}) exceeds the shop limit (₹{settings['credit_limit']}). Please clear dues at the counter."
-                }, 403)
-
-            est = estimate_order_logic(usn, urgent, files)
-            order_id = f"SP-{uuid4().hex[:6].upper()}"
-            tday = today_str()
-            ts = now_iso()
-            pay_status = "paid_demo" if pay_method == "online_demo" else "pending_cash"
-
-            with db_lock:
+        # Shopkeeper: Approve & Direct Print (with Printer 1-4 Routing!)
+        if path == "/api/orders/approve":
+            order_id = (data.get("order_id") or "").strip()
+            target_printer = (data.get("target_printer") or "auto").strip()
+            with DB_LOCK:
                 conn = get_db()
-                max_tok = conn.execute("SELECT COALESCE(MAX(token_no), 0) AS m FROM orders WHERE order_date=?", (tday,)).fetchone()["m"]
-                token_no = int(max_tok) + 1
-                with conn:
+                ord_row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+                if not ord_row:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Order not found"}, 404)
+
+                items = json.loads(ord_row["items_json"] or "[]")
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                sheets_used = 0
+
+                for it in items:
+                    job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
+                    sel_p = int(it.get("selected_pages", 1))
+                    cps = int(it.get("copies", 1))
+                    dup = 1 if it.get("duplex") else 0
+                    sheets_used += ((sel_p + 1) // 2 if dup else sel_p) * cps
+
                     conn.execute(
-                        "INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        """INSERT INTO print_jobs (
+                            job_id, order_id, token_num, file_id, filename,
+                            color_mode, duplex, copies, page_range, finishing,
+                            target_printer, status, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)""",
                         (
-                            order_id, token_no, tday, user["user_id"], usn, user["name"], user["role"],
-                            est["priority_rank"], est["priority_label"], est["urgent_fee"], est["print_total"],
-                            int(user["due_balance"]), est["total_sheets"], "pending_approval", pay_method, pay_status, None, ts
+                            job_id,
+                            order_id,
+                            ord_row["token_num"],
+                            it["file_id"],
+                            it["filename"],
+                            it.get("color_mode", "bw"),
+                            dup,
+                            cps,
+                            it.get("page_range", "all"),
+                            it.get("finishing", "none"),
+                            target_printer,
+                            now_str,
                         ),
                     )
-                    for f in est["files"]:
-                        conn.execute(
-                            "INSERT INTO print_jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            (
-                                f"JOB-{uuid4().hex[:8].upper()}", order_id, f["file_id"], f["filename"],
-                                f["total_doc_pages"], f["page_range"], f["selected_pages"], f["color_mode"],
-                                1 if f["duplex"] else 0, f["pages_per_sheet"], f["copies"], f["sheets_needed"],
-                                f["binding"], f["binding_copies"], f["subtotal"], "awaiting_approval", None, ts
-                            ),
-                        )
+
+                # Deduct paper stock
+                st = get_settings_dict(conn)
+                new_stock = max(0, int(float(st.get("paper_stock", 2500))) - sheets_used)
+                conn.execute("UPDATE settings SET value = ? WHERE key = 'paper_stock'", (str(new_stock),))
+
+                conn.execute(
+                    """UPDATE orders SET status = 'printing', assigned_printer = ?, updated_at = ?
+                       WHERE order_id = ?""",
+                    (target_printer, now_str, order_id),
+                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"order_id": order_id, "token_no": token_no})
+            return self.send_json({"ok": True})
 
-        # Order Actions
-        m_ord = re.fullmatch(r"/api/orders/([^/]+)/(cancel|approve-print|reject|complete|mark-paid|add-to-due)", path)
-        if m_ord:
-            order_id, action = m_ord.group(1), m_ord.group(2)
-
-            if action == "cancel":
-                with db_lock:
-                    conn = get_db()
-                    row = conn.execute("SELECT status FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                    if not row:
-                        conn.close()
-                        return self._send_json({"detail": "Order not found."}, 404)
-                    if row["status"] not in ("pending_approval", "queued"):
-                        conn.close()
-                        return self._send_json({"detail": "Printing has already started — order cannot be cancelled."}, 400)
-                    with conn:
-                        conn.execute("UPDATE orders SET status='cancelled_by_student' WHERE order_id=?", (order_id,))
-                        conn.execute("UPDATE print_jobs SET print_status='cancelled', updated_at=? WHERE order_id=?", (now_iso(), order_id))
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True})
-
-            if not self._check_shopkeeper():
-                return
-
-            # ONE-CLICK APPROVE & DIRECT PRINT!
-            if action == "approve-print":
-                pc_id = str(body.get("pc_id", "PC-1"))
-                with db_lock:
-                    conn = get_db()
-                    row = conn.execute("SELECT status FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                    if not row or row["status"] != "pending_approval":
-                        conn.close()
-                        return self._send_json({"detail": "Order is not pending approval."}, 400)
-                    with conn:
-                        # Immediately dispatch to the Print Agent queue AND mark claimed by this PC
-                        conn.execute(
-                            "UPDATE orders SET status='printing', claimed_by=? WHERE order_id=?",
-                            (pc_id, order_id),
-                        )
-                        conn.execute(
-                            "UPDATE print_jobs SET print_status='queued', claimed_by=?, updated_at=? WHERE order_id=? AND print_status='awaiting_approval'",
-                            (pc_id, now_iso(), order_id),
-                        )
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True})
-
-            if action == "reject":
-                with db_lock:
-                    conn = get_db()
-                    with conn:
-                        conn.execute("UPDATE orders SET status='rejected' WHERE order_id=?", (order_id,))
-                        conn.execute("UPDATE print_jobs SET print_status='cancelled', updated_at=? WHERE order_id=?", (now_iso(), order_id))
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True})
-
-            if action == "complete":
-                with db_lock:
-                    conn = get_db()
-                    row = conn.execute("SELECT total_sheets, status FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                    if not row:
-                        conn.close()
-                        return self._send_json({"detail": "Order not found."}, 404)
-                    if row["status"] != "completed":
-                        cur_sh = int(conn.execute("SELECT value FROM shop_settings WHERE key='paper_sheets_left'").fetchone()["value"])
-                        with conn:
-                            conn.execute("UPDATE orders SET status='completed' WHERE order_id=?", (order_id,))
-                            conn.execute("UPDATE print_jobs SET print_status='printed', updated_at=? WHERE order_id=?", (now_iso(), order_id))
-                            conn.execute("UPDATE shop_settings SET value=? WHERE key='paper_sheets_left'", (str(max(0, cur_sh - int(row["total_sheets"]))),))
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True})
-
-            # FIXED: Mark Paid also clears due_balance if order was previously added_to_due OR if clear_due=true!
-            if action == "mark-paid":
-                clear_all_dues = bool(body.get("clear_all_dues", False))
-                with db_lock:
-                    conn = get_db()
-                    row = conn.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                    if not row:
-                        conn.close()
-                        return self._send_json({"detail": "Order not found."}, 404)
-                    user = conn.execute("SELECT name, due_balance FROM users WHERE usn=?", (row["usn"],)).fetchone()
-                    cur_due = int(user["due_balance"]) if user else 0
-                    bill_amt = int(row["print_total"]) + int(row["urgent_fee"])
-
-                    with conn:
-                        # Case 1: This specific order was previously added to due -> deduct its amount from due_balance
-                        if row["payment_status"] in ("added_to_due", "unclaimed_due") and cur_due > 0:
-                            deduct = min(cur_due, bill_amt)
-                            conn.execute("UPDATE users SET due_balance = due_balance - ? WHERE usn=?", (deduct, row["usn"]))
-                            conn.execute(
-                                "INSERT INTO due_transactions VALUES (?, ?, ?, 'due_payment', ?, ?, ?, ?)",
-                                (f"TX-{uuid4().hex[:8].upper()}", row["usn"], row["user_name"], deduct, f"Settled due for order #{row['token_no']}", today_str(), now_iso()),
-                            )
-                            cur_due -= deduct
-
-                        # Case 2: Shopkeeper clicked "Pay Bill + Clear All Due" -> clear remaining due_balance too!
-                        if clear_all_dues and cur_due > 0:
-                            conn.execute("UPDATE users SET due_balance = 0 WHERE usn=?", (row["usn"],))
-                            conn.execute(
-                                "INSERT INTO due_transactions VALUES (?, ?, ?, 'due_payment', ?, ?, ?, ?)",
-                                (f"TX-{uuid4().hex[:8].upper()}", row["usn"], row["user_name"], cur_due, f"Cleared previous due with order #{row['token_no']}", today_str(), now_iso()),
-                            )
-                            # Also mark any older unpaid/due orders of this student as paid_cash
-                            conn.execute(
-                                "UPDATE orders SET payment_status='paid_cash' WHERE usn=? AND payment_status IN ('added_to_due', 'unclaimed_due')",
-                                (row["usn"],),
-                            )
-
-                        conn.execute("UPDATE orders SET payment_status='paid_cash' WHERE order_id=?", (order_id,))
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True})
-
-            if action == "add-to-due":
-                reason = qs.get("reason", ["unpaid_order"])[0]
-                with db_lock:
-                    conn = get_db()
-                    row = conn.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                    if not row:
-                        conn.close()
-                        return self._send_json({"detail": "Order not found."}, 404)
-                    if row["payment_status"] in ("paid_cash", "added_to_due", "unclaimed_due"):
-                        conn.close()
-                        return self._send_json({"detail": "Already settled or added to due."}, 400)
-                    amt = int(row["print_total"]) + int(row["urgent_fee"])
-                    new_ps = "unclaimed_due" if reason == "unclaimed_penalty" else "added_to_due"
-                    note = f"Unclaimed printout (#{row['token_no']})" if reason == "unclaimed_penalty" else f"Unpaid counter bill (#{row['token_no']})"
-                    with conn:
-                        conn.execute("UPDATE orders SET payment_status=? WHERE order_id=?", (new_ps, order_id))
-                        conn.execute("UPDATE users SET due_balance = due_balance + ? WHERE usn=?", (amt, row["usn"]))
-                        conn.execute(
-                            "INSERT INTO due_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                            (f"TX-{uuid4().hex[:8].upper()}", row["usn"], row["user_name"], reason, amt, note, today_str(), now_iso()),
-                        )
-                    conn.close()
-                broadcast_state()
-                return self._send_json({"ok": True, "added_amount": amt})
-
-        # Dues payment (Partial or Full) — FIXED to also update order payment_status when fully paid!
-        if path == "/api/dues/pay":
-            if not self._check_shopkeeper():
-                return
-            usn = str(body.get("usn", "")).strip().upper()
-            amt = max(0, int(body.get("amount", 0)))
-            with db_lock:
+        # Shopkeeper: Mark Order Paid (Instant Sync to Student Dues = 0)
+        if path == "/api/orders/mark-paid":
+            order_id = (data.get("order_id") or "").strip()
+            with DB_LOCK:
                 conn = get_db()
-                user = conn.execute("SELECT name, due_balance FROM users WHERE usn=?", (usn,)).fetchone()
-                if not user:
+                ord_row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+                if not ord_row:
                     conn.close()
-                    return self._send_json({"detail": "Student not found."}, 404)
-                paid = min(int(user["due_balance"]), amt)
-                if paid <= 0:
-                    conn.close()
-                    return self._send_json({"detail": "Student has ₹0 due."}, 400)
-                new_bal = int(user["due_balance"]) - paid
-                with conn:
-                    conn.execute("UPDATE users SET due_balance = ? WHERE usn=?", (new_bal, usn))
-                    conn.execute(
-                        "INSERT INTO due_transactions VALUES (?, ?, ?, 'due_payment', ?, 'Counter due payment', ?, ?)",
-                        (f"TX-{uuid4().hex[:8].upper()}", usn, user["name"], paid, today_str(), now_iso()),
-                    )
-                    if new_bal == 0:
-                        conn.execute(
-                            "UPDATE orders SET payment_status='paid_cash' WHERE usn=? AND payment_status IN ('added_to_due', 'unclaimed_due')",
-                            (usn,),
-                        )
+                    return self.send_json({"ok": False, "error": "Order not found"}, 404)
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    "UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE order_id = ?",
+                    (now_str, order_id),
+                )
+                conn.execute(
+                    "UPDATE students SET pending_dues = 0.0 WHERE usn = ?",
+                    (ord_row["usn"],),
+                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True, "paid": paid, "remaining_due": new_bal})
+            return self.send_json({"ok": True})
 
-        # Feedback
-        if path == "/api/feedback":
-            order_id = str(body.get("order_id", ""))
-            usn = str(body.get("usn", "")).upper()
-            rating = min(5, max(1, int(body.get("rating", 5))))
-            tags = ",".join(body.get("tags", []))
-            comment = str(body.get("comment", "")).strip()
-            with db_lock:
+        # Shopkeeper: Clear Student Khata Dues Directly
+        if path == "/api/dues/clear":
+            usn = (data.get("usn") or "").strip().upper()
+            with DB_LOCK:
                 conn = get_db()
-                order = conn.execute("SELECT user_name, status FROM orders WHERE order_id=?", (order_id,)).fetchone()
-                if not order or order["status"] != "completed":
-                    conn.close()
-                    return self._send_json({"detail": "Feedback allowed only for completed prints."}, 400)
-                with conn:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO feedbacks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (f"FB-{uuid4().hex[:8].upper()}", order_id, usn, order["user_name"], rating, tags, comment, now_iso()),
-                    )
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute("UPDATE students SET pending_dues = 0.0 WHERE usn = ?", (usn,))
+                conn.execute(
+                    "UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE usn = ? AND payment_status = 'unpaid'",
+                    (now_str, usn),
+                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
+            return self.send_json({"ok": True})
 
-        # Print Agent endpoints (Direct Auto-Printing on PC-1 & PC-2)
+        # Shopkeeper: Update Settings, Rates, 4 Printers & Credentials
+        if path == "/api/shopkeeper/settings":
+            with DB_LOCK:
+                conn = get_db()
+                allowed_keys = [
+                    "bw_single_rate",
+                    "bw_duplex_rate",
+                    "color_single_rate",
+                    "color_duplex_rate",
+                    "spiral_rate",
+                    "lamination_rate",
+                    "paper_stock",
+                    "printer_1_label",
+                    "printer_1_mode",
+                    "printer_2_label",
+                    "printer_2_mode",
+                    "printer_3_label",
+                    "printer_3_mode",
+                    "printer_4_label",
+                    "printer_4_mode",
+                    "shop_user",
+                ]
+                for k in allowed_keys:
+                    if k in data and str(data[k]).strip() != "":
+                        conn.execute(
+                            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                            (k, str(data[k]).strip()),
+                        )
+                if data.get("shop_pass") and str(data["shop_pass"]).strip():
+                    conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES ('shop_pass', ?)",
+                        (str(data["shop_pass"]).strip(),),
+                    )
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True})
+
+        # Printer Agent: Claim Next Matching Job (4-Printer Routing Engine!)
         if path == "/api/print-jobs/claim":
-            agent_id = str(body.get("agent_id", "PC-1"))
-            modes = body.get("supported_color_modes", ["bw", "color"])
-            if not modes:
-                return self._send_json({"job": None})
-            placeholders = ",".join("?" for _ in modes)
-            # Claim jobs approved for direct printing (matching this PC or unassigned)
-            q = (
-                f"SELECT pj.*, o.priority_rank FROM print_jobs pj "
-                f"JOIN orders o ON pj.order_id = o.order_id "
-                f"WHERE pj.print_status = 'queued' AND o.status IN ('queued', 'printing') "
-                f"AND (pj.claimed_by IS NULL OR pj.claimed_by = '' OR pj.claimed_by = ?) "
-                f"AND pj.color_mode IN ({placeholders}) "
-                f"ORDER BY o.priority_rank ASC, o.created_at ASC, pj.rowid ASC LIMIT 1"
-            )
-            with db_lock:
+            slot = (data.get("printer_slot") or "PRINTER-1").strip().upper()
+            pc_name = (data.get("pc_name") or "PC-1").strip()
+            win_printer = (data.get("windows_printer") or "Default").strip()
+            modes = [m.strip().lower() for m in (data.get("supported_color_modes") or ["bw", "color"])]
+
+            with DB_LOCK:
                 conn = get_db()
-                row = conn.execute(q, (agent_id, *modes)).fetchone()
-                if not row:
-                    # Also allow any free PC to pick up queued jobs if the assigned PC didn't pick it up
-                    q_any = (
-                        f"SELECT pj.*, o.priority_rank FROM print_jobs pj "
-                        f"JOIN orders o ON pj.order_id = o.order_id "
-                        f"WHERE pj.print_status = 'queued' AND o.status IN ('queued', 'printing') "
-                        f"AND pj.color_mode IN ({placeholders}) "
-                        f"ORDER BY o.priority_rank ASC, o.created_at ASC, pj.rowid ASC LIMIT 1"
+                conn.execute(
+                    """INSERT OR REPLACE INTO agents (printer_slot, pc_name, windows_printer, supported_modes, last_seen)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (slot, pc_name, win_printer, ",".join(modes), time.time()),
+                )
+
+                # Priority 1: Jobs specifically assigned to this printer slot (e.g., PRINTER-1..4)
+                job = conn.execute(
+                    """SELECT * FROM print_jobs
+                       WHERE status = 'queued' AND UPPER(target_printer) = ?
+                       ORDER BY created_at ASC LIMIT 1""",
+                    (slot,),
+                ).fetchone()
+
+                # Priority 2: Auto-routed jobs matching this printer's color mode (bw vs color)
+                if not job and modes:
+                    placeholders = ",".join("?" for _ in modes)
+                    job = conn.execute(
+                        f"""SELECT * FROM print_jobs
+                            WHERE status = 'queued' AND LOWER(target_printer) = 'auto'
+                              AND LOWER(color_mode) IN ({placeholders})
+                            ORDER BY created_at ASC LIMIT 1""",
+                        tuple(modes),
+                    ).fetchone()
+
+                if job:
+                    conn.execute(
+                        "UPDATE print_jobs SET status = 'claimed', claimed_by = ? WHERE job_id = ?",
+                        (slot, job["job_id"]),
                     )
-                    row = conn.execute(q_any, tuple(modes)).fetchone()
-                if not row:
+                    conn.execute(
+                        "UPDATE orders SET printed_by = ? WHERE order_id = ?",
+                        (slot, job["order_id"]),
+                    )
+                    conn.commit()
+                    job_dict = dict(job)
                     conn.close()
-                    return self._send_json({"job": None})
-                with conn:
-                    cur = conn.execute(
-                        "UPDATE print_jobs SET print_status='printing', claimed_by=?, updated_at=? WHERE job_id=? AND print_status='queued'",
-                        (agent_id, now_iso(), row["job_id"]),
-                    )
-                    if cur.rowcount > 0:
-                        conn.execute(
-                            "UPDATE orders SET status='printing', claimed_by=? WHERE order_id=?",
-                            (agent_id, row["order_id"]),
-                        )
-                conn.close()
-                if cur.rowcount == 0:
-                    return self._send_json({"job": None})
-                job = dict(row)
-                job["duplex"] = bool(job["duplex"])
-            broadcast_state()
-            return self._send_json({"job": job})
+                    return self.send_json({"ok": True, "job": job_dict})
 
-        m_jstat = re.fullmatch(r"/api/print-jobs/([^/]+)/status", path)
-        if m_jstat:
-            job_id = m_jstat.group(1)
-            agent_id = str(body.get("agent_id", "PC-1"))
-            st = str(body.get("status", "printed"))
-            with db_lock:
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True, "job": None})
+
+        # Printer Agent: Mark Print Job Complete
+        if path == "/api/print-jobs/complete":
+            job_id = (data.get("job_id") or "").strip()
+            slot = (data.get("printer_slot") or "").strip()
+            with DB_LOCK:
                 conn = get_db()
-                row = conn.execute("SELECT order_id FROM print_jobs WHERE job_id=?", (job_id,)).fetchone()
-                if row:
-                    with conn:
+                jrow = conn.execute("SELECT * FROM print_jobs WHERE job_id = ?", (job_id,)).fetchone()
+                if jrow:
+                    conn.execute("UPDATE print_jobs SET status = 'done' WHERE job_id = ?", (job_id,))
+                    rem = conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM print_jobs WHERE order_id = ? AND status != 'done'",
+                        (jrow["order_id"],),
+                    ).fetchone()
+                    if int(rem["cnt"] or 0) == 0:
+                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                         conn.execute(
-                            "UPDATE print_jobs SET print_status=?, claimed_by=?, updated_at=? WHERE job_id=?",
-                            (st, agent_id, now_iso(), job_id),
+                            "UPDATE orders SET status = 'completed', printed_by = ?, updated_at = ? WHERE order_id = ?",
+                            (slot, now_str, jrow["order_id"]),
                         )
-                        rem = conn.execute(
-                            "SELECT COUNT(*) AS c FROM print_jobs WHERE order_id=? AND print_status!='printed'",
-                            (row["order_id"],),
-                        ).fetchone()["c"]
-                        if rem == 0:
-                            order_row = conn.execute("SELECT total_sheets, status FROM orders WHERE order_id=?", (row["order_id"],)).fetchone()
-                            if order_row and order_row["status"] != "completed":
-                                cur_sh = int(conn.execute("SELECT value FROM shop_settings WHERE key='paper_sheets_left'").fetchone()["value"])
-                                conn.execute("UPDATE orders SET status='completed' WHERE order_id=?", (row["order_id"],))
-                                conn.execute(
-                                    "UPDATE shop_settings SET value=? WHERE key='paper_sheets_left'",
-                                    (str(max(0, cur_sh - int(order_row["total_sheets"]))),),
-                                )
+                conn.commit()
                 conn.close()
-            broadcast_state()
-            return self._send_json({"ok": True})
+            return self.send_json({"ok": True})
 
-        self._send_json({"detail": "Not found"}, 404)
-
-
-def run_server(port: int = 8000):
-    ip = get_lan_ip()
-    is_cloud = bool(os.getenv("RENDER") or os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("NO_BROWSER"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), SmartPrintHandler)
-    print("=" * 68)
-    print("  SMARTPRINT ULTIMATE IS RUNNING! (Zero Dependencies • 24/7 Ready)")
-    if is_cloud:
-        print(f"  Listening on cloud port {port}")
-    else:
-        print(f"  Student / Faculty Portal : http://{ip}:{port}/")
-        print(f"  Shopkeeper Private Link  : http://{ip}:{port}/shopkeeper")
-    print("=" * 68)
-    if not is_cloud:
-        threading.Timer(1.2, lambda: webbrowser.open(f"http://localhost:{port}/shopkeeper")).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down SmartPrint...")
-        server.server_close()
+        self.send_error(404, "Endpoint not found")
 
 
 if __name__ == "__main__":
-    run_server(int(os.getenv("PORT", "8000")))
+    init_db()
+    port = int(os.getenv("PORT", "8000"))
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        local_ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        local_ip = "127.0.0.1"
+
+    print("=" * 72)
+    print("  SMARTPRINT PRO IS RUNNING! (4-Printer Routing • Page Ranges • Spiral)")
+    print(f"  Student / Faculty Portal : http://{local_ip}:{port}/")
+    print(f"  Shopkeeper Private Link  : http://{local_ip}:{port}/shopkeeper")
+    print("=" * 72)
+    server = ThreadedHTTPServer(("0.0.0.0", port), SmartPrintHandler)
+    server.serve_forever()
