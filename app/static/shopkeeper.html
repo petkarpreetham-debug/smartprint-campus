@@ -82,6 +82,7 @@
   .btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
   .btn-cyan { background: linear-gradient(135deg, #0284c7, #06b6d4); color: #fff; }
   .btn-amber { background: #d97706; color: #fff; }
+  .btn-rose { background: #e11d48; color: #fff; }
   .btn-slate { background: #334155; color: #f8fafc; }
 
   .printer-rack {
@@ -159,6 +160,13 @@
   .tag-color { background: #701a75; color: #f5d0fe; }
   .hidden { display: none !important; }
   .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .vault-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+  .vault-card {
+    background: #0f172a;
+    border: 1.5px solid #334155;
+    border-radius: 16px;
+    padding: 20px;
+  }
 </style>
 </head>
 <body>
@@ -173,7 +181,7 @@
     </svg>
     <div>
       <div style="font-weight:800; font-size:1.15rem;">SmartPrint Command Center</div>
-      <div style="font-size:0.78rem; color:var(--muted);">4-Printer Direct USB Routing • Custom Page Ranges • Live Khata</div>
+      <div style="font-size:0.78rem; color:var(--muted);">4-Printer Direct USB Routing • Custom Page Ranges • Private Earnings Vault</div>
     </div>
   </div>
   <div style="display:flex; align-items:center; gap:10px;">
@@ -200,10 +208,14 @@
 
   <div class="printer-rack" id="printerRack"></div>
 
+  <!-- PUBLIC COUNTER KPI BAR (EARNINGS HIDDEN FOR PRIVACY) -->
   <div class="kpi-grid">
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PENDING QUEUE</div><div class="kpi-val" style="color:var(--amber);" id="kPending">0</div></div>
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PRINTING NOW</div><div class="kpi-val" style="color:var(--cyan);" id="kPrinting">0</div></div>
-    <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">CASH COLLECTED TODAY</div><div class="kpi-val" style="color:var(--emerald);" id="kCash">₹0</div></div>
+    <div class="kpi" style="cursor:pointer; border-color:#4f46e5;" onclick="switchTab('earnings')" title="Click to open Private Earnings Vault">
+      <div style="font-size:0.76rem; color:#a5b4fc;">EARNINGS PRIVACY</div>
+      <div class="kpi-val" style="color:#34d399; font-size:1.15rem; margin-top:7px;">🔒 ••••• (Open)</div>
+    </div>
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PENDING KHATA DUES</div><div class="kpi-val" style="color:var(--rose);" id="kDues">₹0</div></div>
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PAPER STOCK (SHEETS)</div><div class="kpi-val" style="color:#a5b4fc;" id="kStock">2500</div></div>
   </div>
@@ -212,6 +224,7 @@
     <button class="nav-btn active" id="tQueue" onclick="switchTab('queue')">Live Print Queue</button>
     <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History</button>
     <button class="nav-btn" id="tDues" onclick="switchTab('dues')">Student Khata Ledger</button>
+    <button class="nav-btn" id="tEarnings" onclick="switchTab('earnings')">🔒 Private Earnings & Cash Reset</button>
     <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Credentials</button>
   </div>
 
@@ -227,6 +240,46 @@
     <div id="duesList"></div>
   </div>
 
+  <!-- DEDICATED PRIVATE EARNINGS VAULT TAB -->
+  <div id="earningsTabPanel" class="hidden" style="background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:22px;">
+    <div id="earningsLockedBox" style="max-width:400px; margin:20px auto; text-align:center;">
+      <div style="font-size:2rem; margin-bottom:8px;">🔒</div>
+      <h3 style="margin-bottom:6px;">Private Shopkeeper Earnings Vault</h3>
+      <p style="color:var(--muted); font-size:0.85rem; margin-bottom:16px;">Hidden from the counter screen for your earning privacy. Enter your shopkeeper password to view or reset cash collected.</p>
+      <input type="password" id="vaultPassInput" placeholder="Enter shopkeeper password" style="margin-bottom:12px;" />
+      <button class="btn btn-emerald" style="width:100%; justify-content:center;" onclick="unlockEarningsVault()">Unlock Earnings Vault</button>
+    </div>
+
+    <div id="earningsUnlockedBox" class="hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--border); padding-bottom:14px;">
+        <div>
+          <h3 style="color:var(--emerald);">Shopkeeper Private Earnings & Cash Drawer</h3>
+          <p style="color:var(--muted); font-size:0.82rem;">Only visible inside this locked tab — lock again before stepping away from the counter.</p>
+        </div>
+        <button class="btn btn-slate" onclick="lockEarningsVault()">🔒 Hide & Lock Earnings</button>
+      </div>
+
+      <div class="vault-grid">
+        <div class="vault-card" style="border-color:rgba(16,185,129,0.5);">
+          <div style="font-size:0.8rem; color:var(--muted); font-weight:700;">CASH COLLECTED (CURRENT COUNTER)</div>
+          <div style="font-size:2rem; font-weight:800; color:var(--emerald); margin:8px 0;" id="vActiveCash">₹0.00</div>
+          <div style="font-size:0.76rem; color:var(--muted); margin-bottom:14px;" id="vCashResetInfo">Last reset: Never</div>
+          <button class="btn btn-amber" style="width:100%; justify-content:center;" onclick="resetCashCounter('active_cash')">Reset Cash Collected to ₹0</button>
+        </div>
+
+        <div class="vault-card" style="border-color:rgba(99,102,241,0.5);">
+          <div style="font-size:0.8rem; color:var(--muted); font-weight:700;">PRIVATE TOTAL EARNINGS (SEPARATE RECORD)</div>
+          <div style="font-size:2rem; font-weight:800; color:#818cf8; margin:8px 0;" id="vTotalEarned">₹0.00</div>
+          <div style="font-size:0.82rem; color:#cbd5e1; margin-bottom:14px;">
+            Today's Total Earn: <b id="vTodayEarned" style="color:var(--cyan);">₹0.00</b> • Paid Orders: <b id="vPaidCount">0</b>
+          </div>
+          <button class="btn btn-rose" style="width:100%; justify-content:center;" onclick="resetCashCounter('all_earnings')">Reset Total Earnings Record to ₹0</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS TAB -->
   <div id="settingsTabPanel" class="hidden" style="background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:20px;">
     <h3 style="margin-bottom:14px; color:var(--cyan);">1. Configure 4 Printers (Routing Labels & Modes)</h3>
     <div class="settings-grid" style="margin-bottom:20px;">
@@ -262,6 +315,7 @@ let activeTab = 'queue';
 let stateData = null;
 let selectedPrinters = {};
 let settingsLoaded = false;
+let vaultUnlocked = false;
 
 async function shopLogin() {
   const username = document.getElementById('sUser').value.trim();
@@ -292,31 +346,86 @@ function openDashboard() {
 
 function switchTab(tab) {
   activeTab = tab;
-  ['queue', 'history', 'dues', 'settings'].forEach(t => {
+  if (tab !== 'earnings') {
+    vaultUnlocked = false;
+  }
+  ['queue', 'history', 'dues', 'earnings', 'settings'].forEach(t => {
     document.getElementById('t' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
   });
   document.getElementById('ordersTabPanel').classList.toggle('hidden', tab !== 'queue' && tab !== 'history');
   document.getElementById('searchBarWrap').classList.toggle('hidden', tab !== 'queue' && tab !== 'history');
   document.getElementById('duesTabPanel').classList.toggle('hidden', tab !== 'dues');
+  document.getElementById('earningsTabPanel').classList.toggle('hidden', tab !== 'earnings');
   document.getElementById('settingsTabPanel').classList.toggle('hidden', tab !== 'settings');
+
+  document.getElementById('earningsLockedBox').classList.toggle('hidden', vaultUnlocked);
+  document.getElementById('earningsUnlockedBox').classList.toggle('hidden', !vaultUnlocked);
+
   if (stateData) renderAll();
 }
 
-async function loadState() {
-  const res = await fetch('/api/shopkeeper/state');
+async function unlockEarningsVault() {
+  const password = document.getElementById('vaultPassInput').value.trim();
+  const res = await fetch('/api/shopkeeper/verify-privacy', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ password })
+  });
   const data = await res.json();
-  if (!data.ok) return;
-  stateData = data;
+  if (!data.ok) return alert(data.error || 'Wrong password');
+  document.getElementById('vaultPassInput').value = '';
+  vaultUnlocked = true;
+  document.getElementById('earningsLockedBox').classList.add('hidden');
+  document.getElementById('earningsUnlockedBox').classList.remove('hidden');
   renderAll();
+}
+
+function lockEarningsVault() {
+  vaultUnlocked = false;
+  document.getElementById('earningsLockedBox').classList.remove('hidden');
+  document.getElementById('earningsUnlockedBox').classList.add('hidden');
+}
+
+async function resetCashCounter(scope) {
+  const msg = scope === 'all_earnings'
+    ? 'Reset BOTH Cash Collected and your Private Total Earnings record to ₹0?'
+    : 'Reset Cash Collected counter to ₹0? (Your Private Total Earnings record will remain safely kept.)';
+  if (!confirm(msg)) return;
+  await fetch('/api/shopkeeper/reset-cash', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ scope })
+  });
+  await loadState();
+}
+
+async function loadState() {
+  try {
+    const res = await fetch(`/api/shopkeeper/state?_t=${Date.now()}`, { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok) return;
+    stateData = data;
+    renderAll();
+  } catch (e) {}
 }
 
 function renderAll() {
   const st = stateData.stats;
   document.getElementById('kPending').textContent = st.pending_count;
   document.getElementById('kPrinting').textContent = st.printing_count;
-  document.getElementById('kCash').textContent = `₹${st.cash_today.toFixed(0)}`;
   document.getElementById('kDues').textContent = `₹${st.total_unpaid_dues.toFixed(0)}`;
   document.getElementById('kStock').textContent = st.paper_stock;
+
+  if (stateData.private_earnings) {
+    const pe = stateData.private_earnings;
+    document.getElementById('vActiveCash').textContent = `₹${pe.active_cash_collected.toFixed(2)}`;
+    document.getElementById('vCashResetInfo').textContent = pe.cash_reset_at.startsWith('1970')
+      ? 'Counting since shop start'
+      : `Last reset: ${pe.cash_reset_at}`;
+    document.getElementById('vTotalEarned').textContent = `₹${pe.private_total_earned.toFixed(2)}`;
+    document.getElementById('vTodayEarned').textContent = `₹${pe.today_total_earned.toFixed(2)}`;
+    document.getElementById('vPaidCount').textContent = pe.paid_orders_count;
+  }
 
   document.getElementById('printerRack').innerHTML = stateData.printers.map(p => `
     <div class="printer-card ${p.online ? 'online' : ''}">

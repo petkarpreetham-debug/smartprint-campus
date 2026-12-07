@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.parse
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -23,6 +23,15 @@ os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 DB_LOCK = threading.Lock()
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_ist_str():
+    return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today_ist_str():
+    return datetime.now(IST).strftime("%Y-%m-%d")
 
 
 def parse_multipart_upload(content_type, body_bytes):
@@ -164,6 +173,8 @@ def init_db():
             "spiral_rate": "30.0",
             "lamination_rate": "20.0",
             "paper_stock": "2500",
+            "cash_reset_at": "1970-01-01 00:00:00",
+            "total_earned_reset_at": "1970-01-01 00:00:00",
             "printer_1_label": "Printer 1 • B&W Laser",
             "printer_1_mode": "bw",
             "printer_2_label": "Printer 2 • B&W Fast",
@@ -186,7 +197,7 @@ def init_db():
                 "9999999999",
                 hash_pw("faculty123"),
                 "faculty",
-                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                now_ist_str(),
             ),
         )
         conn.commit()
@@ -275,7 +286,8 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -288,15 +300,27 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
         self.end_headers()
         self.wfile.write(content)
+
+    def read_exact_bytes(self, length):
+        chunks = []
+        remaining = length
+        while remaining > 0:
+            chunk = self.rfile.read(min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
 
     def read_json_body(self):
         length = int(self.headers.get("Content-Length", 0))
         if length <= 0:
             return {}
-        raw = self.rfile.read(length).decode("utf-8")
+        raw = self.read_exact_bytes(length).decode("utf-8")
         return json.loads(raw) if raw else {}
 
     def do_GET(self):
@@ -337,7 +361,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 stu = conn.execute("SELECT * FROM students WHERE usn = ?", (usn,)).fetchone()
                 if not stu:
                     conn.close()
-                    return self.send_json({"ok": False, "error": "Student not found"}, 404)
+                    return self.send_json({"ok": False, "error": "Student not found", "session_expired": True}, 404)
                 orders = conn.execute(
                     "SELECT * FROM orders WHERE usn = ? ORDER BY created_at DESC LIMIT 30",
                     (usn,),
@@ -377,7 +401,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn = get_db()
                 st = get_settings_dict(conn)
                 orders = conn.execute(
-                    "SELECT * FROM orders ORDER BY created_at DESC LIMIT 120"
+                    "SELECT * FROM orders ORDER BY created_at DESC LIMIT 150"
                 ).fetchall()
                 dues_students = conn.execute(
                     "SELECT usn, full_name, phone, pending_dues FROM students WHERE pending_dues > 0.01 ORDER BY pending_dues DESC"
@@ -413,10 +437,17 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 )
 
             order_list = []
-            today_str = datetime.now().strftime("%Y-%m-%d")
-            cash_today = 0.0
+            today_str = today_ist_str()
+            cash_reset_at = st.get("cash_reset_at", "1970-01-01 00:00:00")
+            total_reset_at = st.get("total_earned_reset_at", "1970-01-01 00:00:00")
+
+            active_cash_collected = 0.0
+            today_total_earned = 0.0
+            private_total_earned = 0.0
+            paid_orders_count = 0
             pending_count = 0
             printing_count = 0
+
             for o in orders:
                 d = dict(o)
                 d["items"] = json.loads(d.get("items_json") or "[]")
@@ -425,8 +456,17 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     pending_count += 1
                 elif d["status"] == "printing":
                     printing_count += 1
-                if d["payment_status"] == "paid" and (d.get("updated_at") or "").startswith(today_str):
-                    cash_today += float(d["grand_total"] or 0.0)
+
+                if d["payment_status"] == "paid":
+                    upd = d.get("updated_at") or ""
+                    amt = float(d["grand_total"] or 0.0)
+                    if upd > cash_reset_at:
+                        active_cash_collected += amt
+                    if upd.startswith(today_str):
+                        today_total_earned += amt
+                    if upd > total_reset_at:
+                        private_total_earned += amt
+                        paid_orders_count += 1
 
             total_unpaid_dues = sum(float(s["pending_dues"] or 0.0) for s in dues_students)
 
@@ -436,9 +476,16 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     "stats": {
                         "pending_count": pending_count,
                         "printing_count": printing_count,
-                        "cash_today": round(cash_today, 2),
                         "total_unpaid_dues": round(total_unpaid_dues, 2),
                         "paper_stock": int(float(st.get("paper_stock", 2500))),
+                    },
+                    "private_earnings": {
+                        "active_cash_collected": round(active_cash_collected, 2),
+                        "cash_reset_at": cash_reset_at,
+                        "today_total_earned": round(today_total_earned, 2),
+                        "private_total_earned": round(private_total_earned, 2),
+                        "total_reset_at": total_reset_at,
+                        "paid_orders_count": paid_orders_count,
                     },
                     "printers": printers,
                     "orders": order_list,
@@ -495,10 +542,10 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
             content_len = int(self.headers.get("Content-Length", 0))
             if content_len <= 0:
                 return self.send_json({"ok": False, "error": "Empty upload"}, 400)
-            raw_body = self.rfile.read(content_len)
+            raw_body = self.read_exact_bytes(content_len)
             orig_name, file_bytes = parse_multipart_upload(ctype, raw_body)
             if not orig_name or file_bytes is None:
-                return self.send_json({"ok": False, "error": "No file uploaded"}, 400)
+                return self.send_json({"ok": False, "error": "Could not read uploaded file"}, 400)
             file_id = uuid.uuid4().hex[:12]
             stored_path = os.path.join(UPLOAD_DIR, f"{file_id}_{orig_name}")
             with open(stored_path, "wb") as out:
@@ -509,7 +556,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn = get_db()
                 conn.execute(
                     "INSERT INTO files (file_id, filename, stored_path, detected_pages, uploaded_at) VALUES (?, ?, ?, ?, ?)",
-                    (file_id, orig_name, stored_path, detected_pages, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                    (file_id, orig_name, stored_path, detected_pages, now_ist_str()),
                 )
                 conn.commit()
                 conn.close()
@@ -570,7 +617,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.execute(
                     """INSERT INTO students (usn, full_name, email, phone, password_hash, role, pending_dues, created_at)
                        VALUES (?, ?, ?, ?, ?, 'student', 0.0, ?)""",
-                    (usn, full_name, email, phone, hash_pw(password), datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                    (usn, full_name, email, phone, hash_pw(password), now_ist_str()),
                 )
                 conn.execute("DELETE FROM otp_codes WHERE usn = ?", (usn,))
                 conn.commit()
@@ -609,6 +656,34 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             return self.send_json({"ok": False, "error": "Invalid shopkeeper credentials"}, 401)
 
+        if path == "/api/shopkeeper/verify-privacy":
+            pw = (data.get("password") or "").strip()
+            with DB_LOCK:
+                conn = get_db()
+                st = get_settings_dict(conn)
+                conn.close()
+            if pw == st.get("shop_pass", "smartprint123"):
+                return self.send_json({"ok": True})
+            return self.send_json({"ok": False, "error": "Incorrect shopkeeper password"}, 401)
+
+        if path == "/api/shopkeeper/reset-cash":
+            scope = (data.get("scope") or "active_cash").strip()
+            now_str = now_ist_str()
+            with DB_LOCK:
+                conn = get_db()
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('cash_reset_at', ?)",
+                    (now_str,),
+                )
+                if scope == "all_earnings":
+                    conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES ('total_earned_reset_at', ?)",
+                        (now_str,),
+                    )
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True, "reset_at": now_str})
+
         if path == "/api/orders/create":
             usn = (data.get("usn") or "").strip().upper()
             items = data.get("items") or []
@@ -621,7 +696,10 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 stu = conn.execute("SELECT * FROM students WHERE usn = ?", (usn,)).fetchone()
                 if not stu:
                     conn.close()
-                    return self.send_json({"ok": False, "error": "Student account not found"}, 404)
+                    return self.send_json(
+                        {"ok": False, "error": "Session expired after server restart. Please sign in again.", "session_expired": True},
+                        404,
+                    )
 
                 st = get_settings_dict(conn)
                 bw_s = float(st.get("bw_single_rate", 2.0))
@@ -695,19 +773,19 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
 
                 if not processed_items:
                     conn.close()
-                    return self.send_json({"ok": False, "error": "Uploaded files missing"}, 400)
+                    return self.send_json({"ok": False, "error": "Uploaded file expired — please re-upload your PDF and click Place Print Order."}, 400)
 
                 prev_dues = 0.0 if is_faculty else round(float(stu["pending_dues"] or 0.0), 2)
                 grand_total = round(print_total + finishing_total + prev_dues, 2)
 
-                today_prefix = datetime.now().strftime("%Y-%m-%d")
+                today_prefix = today_ist_str()
                 cnt_row = conn.execute(
                     "SELECT COUNT(*) AS cnt FROM orders WHERE created_at LIKE ?",
                     (f"{today_prefix}%",),
                 ).fetchone()
                 token_num = int(cnt_row["cnt"] or 0) + 1
                 order_id = f"ORD-{random.randint(10000, 99999)}"
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_str = now_ist_str()
 
                 if not is_faculty:
                     conn.execute(
@@ -762,7 +840,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 if not ord_row or ord_row["status"] != "pending":
                     conn.close()
                     return self.send_json({"ok": False, "error": "Only pending orders can be cancelled"}, 400)
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_str = now_ist_str()
                 conn.execute(
                     "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE order_id = ?",
                     (now_str, order_id),
@@ -801,7 +879,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": "Order not found"}, 404)
 
                 items = json.loads(ord_row["items_json"] or "[]")
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_str = now_ist_str()
                 sheets_used = 0
 
                 for it in items:
@@ -854,7 +932,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 if not ord_row:
                     conn.close()
                     return self.send_json({"ok": False, "error": "Order not found"}, 404)
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_str = now_ist_str()
                 conn.execute(
                     "UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE order_id = ?",
                     (now_str, order_id),
@@ -871,7 +949,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
             usn = (data.get("usn") or "").strip().upper()
             with DB_LOCK:
                 conn = get_db()
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_str = now_ist_str()
                 conn.execute("UPDATE students SET pending_dues = 0.0 WHERE usn = ?", (usn,))
                 conn.execute(
                     "UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE usn = ? AND payment_status = 'unpaid'",
@@ -979,7 +1057,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         (jrow["order_id"],),
                     ).fetchone()
                     if int(rem["cnt"] or 0) == 0:
-                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        now_str = now_ist_str()
                         conn.execute(
                             "UPDATE orders SET status = 'completed', printed_by = ?, updated_at = ? WHERE order_id = ?",
                             (slot, now_str, jrow["order_id"]),
@@ -1003,7 +1081,7 @@ if __name__ == "__main__":
         local_ip = "127.0.0.1"
 
     print("=" * 72)
-    print("  SMARTPRINT PRO IS RUNNING! (4-Printer Routing • Page Ranges • Spiral)")
+    print("  SMARTPRINT PRO V3 IS RUNNING! (4-Printer • Page Ranges • Spiral)")
     print(f"  Student / Faculty Portal : http://{local_ip}:{port}/")
     print(f"  Shopkeeper Private Link  : http://{local_ip}:{port}/shopkeeper")
     print("=" * 72)

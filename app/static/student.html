@@ -131,6 +131,7 @@
     transition: transform 0.12s, background 0.2s;
   }
   .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
   .btn-primary { background: linear-gradient(135deg, #4f46e5, #6366f1); color: #fff; width: 100%; }
   .btn-primary:hover { background: linear-gradient(135deg, #4338ca, #4f46e5); }
   .btn-success { background: linear-gradient(135deg, #059669, #10b981); color: #fff; width: 100%; font-size: 1.05rem; padding: 14px; }
@@ -268,6 +269,7 @@
   .alert { padding: 11px 14px; border-radius: 10px; font-size: 0.88rem; font-weight: 600; margin-bottom: 12px; }
   .alert-info { background: #e0f2fe; color: #075985; }
   .alert-err { background: #fee2e2; color: #991b1b; }
+  .alert-ok { background: #d1fae5; color: #065f46; }
 </style>
 </head>
 <body>
@@ -407,6 +409,8 @@
       </div>
     </div>
 
+    <div id="portalBanner" class="alert hidden"></div>
+
     <div class="tabs" style="background:rgba(255,255,255,0.12); max-width:460px;">
       <button class="tab-btn active" id="navNewOrder" onclick="switchPortalTab('new')" style="color:#fff;">+ New Print Order</button>
       <button class="tab-btn" id="navMyOrders" onclick="switchPortalTab('orders')" style="color:#cbd5e1;">My Orders & Tokens</button>
@@ -419,7 +423,7 @@
           <path d="M32 42V22M32 22L24 30M32 22L40 30" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M20 44H44" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round"/>
         </svg>
-        <div style="font-weight:800; font-size:1.08rem; color:#1e1b4b;">Click to Upload PDF, Word, or Image Files</div>
+        <div style="font-weight:800; font-size:1.08rem; color:#1e1b4b;" id="dropTitle">Click to Upload PDF, Word, or Image Files</div>
         <div style="font-size:0.84rem; color:#64748b; margin-top:4px;">You can upload multiple files and set custom page ranges or spiral binding for each</div>
         <input type="file" id="fileInput" multiple class="hidden" onchange="handleFiles(this.files)" />
       </div>
@@ -442,7 +446,7 @@
               </select>
             </div>
             <div style="display:flex; align-items:flex-end;">
-              <button class="btn btn-success" onclick="submitOrder()">Place Print Order</button>
+              <button class="btn btn-success" id="placeOrderBtn" onclick="submitOrder()">Place Print Order</button>
             </div>
           </div>
         </div>
@@ -474,6 +478,13 @@ function showAuthMsg(msg, isErr) {
   const el = document.getElementById('authMsg');
   el.textContent = msg;
   el.className = 'alert ' + (isErr ? 'alert-err' : 'alert-info');
+  el.classList.remove('hidden');
+}
+
+function showPortalBanner(msg, type) {
+  const el = document.getElementById('portalBanner');
+  el.textContent = msg;
+  el.className = 'alert ' + (type === 'err' ? 'alert-err' : (type === 'ok' ? 'alert-ok' : 'alert-info'));
   el.classList.remove('hidden');
 }
 
@@ -531,17 +542,20 @@ async function doLogin() {
 function enterPortal() {
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('portalSection').classList.remove('hidden');
+  document.getElementById('portalBanner').classList.add('hidden');
   refreshStudentState();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(refreshStudentState, 3000);
 }
 
-function logout() {
+function logout(msg) {
   localStorage.removeItem('sp_usn');
   currentStudent = null;
+  cartItems = [];
   if (pollTimer) clearInterval(pollTimer);
   document.getElementById('portalSection').classList.add('hidden');
   document.getElementById('authSection').classList.remove('hidden');
+  if (msg) showAuthMsg(msg, true);
 }
 
 function switchPortalTab(tab) {
@@ -577,27 +591,34 @@ function countPagesFromRange(rangeMode, rangeStr, maxPages) {
 }
 
 async function handleFiles(files) {
+  const dropTitle = document.getElementById('dropTitle');
+  dropTitle.textContent = 'Uploading file(s)... please wait';
   for (const file of files) {
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch('/api/upload', { method: 'POST', body: fd });
-    const data = await res.json();
-    if (data.ok) {
-      cartItems.push({
-        file_id: data.file_id,
-        filename: data.filename,
-        detected_pages: data.detected_pages || 1,
-        page_range_mode: 'all',
-        page_range: '',
-        color_mode: 'bw',
-        duplex: false,
-        copies: 1,
-        finishing: 'none'
-      });
-    } else {
-      alert(data.error || 'Upload failed');
+    try {
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.ok) {
+        cartItems.push({
+          file_id: data.file_id,
+          filename: data.filename,
+          detected_pages: data.detected_pages || 1,
+          page_range_mode: 'all',
+          page_range: '',
+          color_mode: 'bw',
+          duplex: false,
+          copies: 1,
+          finishing: 'none'
+        });
+      } else {
+        showPortalBanner(data.error || 'Upload failed', 'err');
+      }
+    } catch (e) {
+      showPortalBanner('Network error while uploading file. Please try again.', 'err');
     }
   }
+  dropTitle.textContent = 'Click to Upload PDF, Word, or Image Files';
   document.getElementById('fileInput').value = '';
   renderCart();
 }
@@ -721,21 +742,41 @@ function renderCart() {
 
 async function submitOrder() {
   if (!cartItems.length) return;
-  const res = await fetch('/api/orders/create', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      usn: currentStudent.usn,
-      items: cartItems,
-      payment_method: document.getElementById('payMethod').value
-    })
-  });
-  const data = await res.json();
-  if (!data.ok) return alert(data.error || 'Could not place order');
-  cartItems = [];
-  renderCart();
-  await refreshStudentState();
-  switchPortalTab('orders');
+  const btn = document.getElementById('placeOrderBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending to Shop...';
+  try {
+    const res = await fetch('/api/orders/create', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        usn: currentStudent.usn,
+        items: cartItems,
+        payment_method: document.getElementById('payMethod').value
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (data.session_expired) {
+        logout(data.error);
+        return;
+      }
+      showPortalBanner(data.error || 'Could not place order', 'err');
+      btn.disabled = false;
+      btn.textContent = 'Place Print Order';
+      return;
+    }
+    cartItems = [];
+    renderCart();
+    showPortalBanner(`Order Placed! Your Pickup Token is #${String(data.token_num).padStart(2, '0')} (${data.order_id})`, 'ok');
+    await refreshStudentState();
+    switchPortalTab('orders');
+  } catch (e) {
+    showPortalBanner('Could not reach server. Please check internet connection and try again.', 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Place Print Order';
+  }
 }
 
 async function cancelOrder(orderId) {
@@ -758,55 +799,64 @@ async function rateOrder(orderId, rating) {
 
 async function refreshStudentState() {
   if (!currentStudent) return;
-  const res = await fetch(`/api/student/state?usn=${encodeURIComponent(currentStudent.usn)}`);
-  const data = await res.json();
-  if (!data.ok) return;
-  currentStudent = data.student;
-  rates = data.rates;
+  try {
+    const res = await fetch(`/api/student/state?usn=${encodeURIComponent(currentStudent.usn)}&_t=${Date.now()}`, {
+      cache: 'no-store'
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (res.status === 404 || data.session_expired) {
+        logout('Server restarted — please sign in or register your USN again.');
+      }
+      return;
+    }
+    currentStudent = data.student;
+    rates = data.rates;
 
-  document.getElementById('welcomeName').textContent = `Hello, ${currentStudent.full_name}`;
-  document.getElementById('welcomeMeta').textContent = `${currentStudent.usn} • ${currentStudent.role.toUpperCase()}`;
+    document.getElementById('welcomeName').textContent = `Hello, ${currentStudent.full_name}`;
+    document.getElementById('welcomeMeta').textContent = `${currentStudent.usn} • ${currentStudent.role.toUpperCase()}`;
 
-  const duesEl = document.getElementById('duesBadge');
-  const d = currentStudent.pending_dues || 0;
-  duesEl.textContent = d > 0 ? `Unpaid Khata Dues: ₹${d.toFixed(2)}` : `Pending Dues: ₹0 (All Clear)`;
-  duesEl.className = 'dues-pill ' + (d > 0 ? '' : 'clear');
+    const duesEl = document.getElementById('duesBadge');
+    const d = currentStudent.pending_dues || 0;
+    duesEl.textContent = d > 0 ? `Unpaid Khata Dues: ₹${d.toFixed(2)}` : `Pending Dues: ₹0 (All Clear)`;
+    duesEl.className = 'dues-pill ' + (d > 0 ? '' : 'clear');
 
-  if (cartItems.length) renderCart();
+    if (cartItems.length) renderCart();
 
-  const container = document.getElementById('ordersContainer');
-  if (!data.orders.length) {
-    container.innerHTML = '<p style="color:#64748b;">No print orders yet. Upload a document to start!</p>';
-    return;
-  }
-  container.innerHTML = data.orders.map(o => {
-    const itemsHtml = (o.items || []).map(it => {
-      const finLabel = it.finishing === 'spiral' ? ' • Spiral Binding' : (it.finishing === 'lamination' ? ' • Lamination' : (it.finishing === 'staple' ? ' • Stapled' : ''));
-      return `<div style="font-size:0.85rem; color:#334155; margin-top:4px;">📄 <b>${it.filename}</b> (Pages: ${it.page_range}, ${it.color_mode.toUpperCase()}, ${it.copies}x${finLabel})</div>`;
+    const container = document.getElementById('ordersContainer');
+    if (!data.orders.length) {
+      container.innerHTML = '<p style="color:#64748b;">No print orders yet. Upload a document to start!</p>';
+      return;
+    }
+    container.innerHTML = data.orders.map(o => {
+      const itemsHtml = (o.items || []).map(it => {
+        const finLabel = it.finishing === 'spiral' ? ' • Spiral Binding' : (it.finishing === 'lamination' ? ' • Lamination' : (it.finishing === 'staple' ? ' • Stapled' : ''));
+        return `<div style="font-size:0.85rem; color:#334155; margin-top:4px;">📄 <b>${it.filename}</b> (Pages: ${it.page_range}, ${it.color_mode.toUpperCase()}, ${it.copies}x${finLabel})</div>`;
+      }).join('');
+      return `
+        <div class="order-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="token-badge">Token #${String(o.token_num).padStart(2, '0')}</span>
+              <span style="font-weight:700; font-size:0.85rem; color:#64748b;">${o.order_id}</span>
+            </div>
+            <span class="status-pill st-${o.status}">${o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
+          </div>
+          ${itemsHtml}
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:8px;">
+            <div style="font-weight:800; color:#0f172a;">Total: ₹${Number(o.grand_total).toFixed(2)} <span style="font-size:0.78rem; color:${o.payment_status==='paid'?'#059669':'#dc2626'};">(${o.payment_status.toUpperCase()})</span></div>
+            <div>
+              ${o.status === 'pending' ? `<button class="btn btn-danger" onclick="cancelOrder('${o.order_id}')">Cancel Order</button>` : ''}
+              ${o.status === 'completed' ? `
+                <span style="font-size:0.8rem; color:#475569;">Rate Print: </span>
+                ${[1,2,3,4,5].map(s => `<button style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:${o.feedback_rating>=s?'#f59e0b':'#cbd5e1'};" onclick="rateOrder('${o.order_id}', ${s})">★</button>`).join('')}
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
     }).join('');
-    return `
-      <div class="order-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span class="token-badge">Token #${String(o.token_num).padStart(2, '0')}</span>
-            <span style="font-weight:700; font-size:0.85rem; color:#64748b;">${o.order_id}</span>
-          </div>
-          <span class="status-pill st-${o.status}">${o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
-        </div>
-        ${itemsHtml}
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:8px;">
-          <div style="font-weight:800; color:#0f172a;">Total: ₹${Number(o.grand_total).toFixed(2)} <span style="font-size:0.78rem; color:${o.payment_status==='paid'?'#059669':'#dc2626'};">(${o.payment_status.toUpperCase()})</span></div>
-          <div>
-            ${o.status === 'pending' ? `<button class="btn btn-danger" onclick="cancelOrder('${o.order_id}')">Cancel Order</button>` : ''}
-            ${o.status === 'completed' ? `
-              <span style="font-size:0.8rem; color:#475569;">Rate Print: </span>
-              ${[1,2,3,4,5].map(s => `<button style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:${o.feedback_rating>=s?'#f59e0b':'#cbd5e1'};" onclick="rateOrder('${o.order_id}', ${s})">★</button>`).join('')}
-            ` : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
+  } catch (e) {}
 }
 
 window.addEventListener('DOMContentLoaded', () => {
