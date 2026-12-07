@@ -84,7 +84,6 @@
   .btn-amber { background: #d97706; color: #fff; }
   .btn-slate { background: #334155; color: #f8fafc; }
 
-  /* 4-Printer Live Rack */
   .printer-rack {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -112,7 +111,6 @@
   .p-bw { background: #334155; color: #e2e8f0; }
   .p-color { background: linear-gradient(90deg, #ec4899, #8b5cf6, #06b6d4); color: #fff; }
 
-  /* KPI Cards */
   .kpi-grid {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -184,7 +182,6 @@
   </div>
 </div>
 
-<!-- LOGIN SCREEN -->
 <div id="shopLogin" class="login-box">
   <h2 style="margin-bottom:6px;">Shopkeeper Sign In</h2>
   <p style="color:var(--muted); font-size:0.85rem; margin-bottom:18px;">Enter your private console credentials</p>
@@ -199,13 +196,10 @@
   <button class="btn btn-emerald" style="width:100%; justify-content:center; padding:12px;" onclick="shopLogin()">Open Print Console</button>
 </div>
 
-<!-- DASHBOARD -->
 <div id="shopDash" class="wrap hidden">
 
-  <!-- LIVE 4-PRINTER RACK -->
   <div class="printer-rack" id="printerRack"></div>
 
-  <!-- KPI METRICS -->
   <div class="kpi-grid">
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PENDING QUEUE</div><div class="kpi-val" style="color:var(--amber);" id="kPending">0</div></div>
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PRINTING NOW</div><div class="kpi-val" style="color:var(--cyan);" id="kPrinting">0</div></div>
@@ -214,7 +208,6 @@
     <div class="kpi"><div style="font-size:0.76rem; color:var(--muted);">PAPER STOCK (SHEETS)</div><div class="kpi-val" style="color:#a5b4fc;" id="kStock">2500</div></div>
   </div>
 
-  <!-- NAVIGATION TABS -->
   <div class="nav-tabs">
     <button class="nav-btn active" id="tQueue" onclick="switchTab('queue')">Live Print Queue</button>
     <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History</button>
@@ -222,22 +215,18 @@
     <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Credentials</button>
   </div>
 
-  <!-- SEARCH BAR -->
   <div id="searchBarWrap" style="margin-bottom:14px;">
     <input type="text" id="searchInput" placeholder="Search by USN, Student Name, Token #, Order ID, or Filename..." oninput="renderOrders()" />
   </div>
 
-  <!-- QUEUE & HISTORY CONTAINER -->
   <div id="ordersTabPanel">
     <div id="ordersList"></div>
   </div>
 
-  <!-- KHATA DUES TAB -->
   <div id="duesTabPanel" class="hidden">
     <div id="duesList"></div>
   </div>
 
-  <!-- SETTINGS TAB -->
   <div id="settingsTabPanel" class="hidden" style="background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:20px;">
     <h3 style="margin-bottom:14px; color:var(--cyan);">1. Configure 4 Printers (Routing Labels & Modes)</h3>
     <div class="settings-grid" style="margin-bottom:20px;">
@@ -329,7 +318,6 @@ function renderAll() {
   document.getElementById('kDues').textContent = `₹${st.total_unpaid_dues.toFixed(0)}`;
   document.getElementById('kStock').textContent = st.paper_stock;
 
-  // Render 4-Printer Rack
   document.getElementById('printerRack').innerHTML = stateData.printers.map(p => `
     <div class="printer-card ${p.online ? 'online' : ''}">
       <svg width="36" height="36" viewBox="0 0 48 48" fill="none">

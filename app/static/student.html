@@ -275,7 +275,6 @@
 <div class="hero-banner">
   <div class="hero-inner">
     <div class="brand-wrap">
-      <!-- Custom SmartPrint Vector Logo -->
       <svg width="46" height="46" viewBox="0 0 64 64" fill="none">
         <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#logoGrad)"/>
         <path d="M20 22V15C20 13.9 20.9 13 22 13H42C43.1 13 44 13.9 44 15V22" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
@@ -306,10 +305,8 @@
   <div id="authSection" class="glass-card">
     <div class="auth-grid">
       <div class="graphic-panel">
-        <!-- Custom Isometric Print Flow Vector Illustration -->
         <svg width="240" height="175" viewBox="0 0 260 190" fill="none">
           <ellipse cx="130" cy="168" rx="95" ry="14" fill="#c7d2fe" opacity="0.65"/>
-          <!-- Phone uploading PDF -->
           <rect x="24" y="34" width="66" height="114" rx="14" fill="#1e1b4b" stroke="#4f46e5" stroke-width="3"/>
           <rect x="31" y="46" width="52" height="86" rx="8" fill="#ffffff"/>
           <rect x="38" y="55" width="38" height="26" rx="5" fill="#eef2ff"/>
@@ -317,15 +314,12 @@
           <rect x="38" y="88" width="38" height="7" rx="3.5" fill="#cbd5e1"/>
           <rect x="38" y="100" width="26" height="7" rx="3.5" fill="#cbd5e1"/>
           <rect x="38" y="114" width="38" height="12" rx="6" fill="#10b981"/>
-          <!-- Animated flow arrow -->
           <path d="M98 90H136" stroke="#4f46e5" stroke-width="3.5" stroke-dasharray="6 4" stroke-linecap="round"/>
           <path d="M130 82L140 90L130 98" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- Smart Printer Station -->
           <rect x="148" y="58" width="88" height="56" rx="12" fill="#4f46e5"/>
           <rect x="162" y="36" width="60" height="24" rx="5" fill="#e0e7ff"/>
           <circle cx="220" cy="74" r="4" fill="#34d399"/>
           <rect x="164" y="96" width="56" height="44" rx="5" fill="#ffffff" stroke="#818cf8" stroke-width="2.5"/>
-          <!-- Spiral Coil Graphic on output sheet -->
           <circle cx="164" cy="104" r="3" fill="#4f46e5"/>
           <circle cx="164" cy="114" r="3" fill="#4f46e5"/>
           <circle cx="164" cy="124" r="3" fill="#4f46e5"/>
@@ -352,7 +346,6 @@
 
         <div id="authMsg" class="alert hidden"></div>
 
-        <!-- LOGIN FORM -->
         <div id="loginForm">
           <div class="form-group">
             <label>University Seat Number (USN) or Faculty ID</label>
@@ -365,7 +358,6 @@
           <button class="btn btn-primary" onclick="doLogin()">Sign In to Print Portal</button>
         </div>
 
-        <!-- REGISTER FORM -->
         <div id="registerForm" class="hidden">
           <div class="form-group">
             <label>USN (Permanent Account ID)</label>
@@ -420,7 +412,6 @@
       <button class="tab-btn" id="navMyOrders" onclick="switchPortalTab('orders')" style="color:#cbd5e1;">My Orders & Tokens</button>
     </div>
 
-    <!-- NEW ORDER VIEW -->
     <div id="newOrderView" class="glass-card">
       <div class="dropzone" onclick="document.getElementById('fileInput').click()">
         <svg width="52" height="52" viewBox="0 0 64 64" fill="none" style="margin-bottom:8px;">
@@ -458,7 +449,6 @@
       </div>
     </div>
 
-    <!-- MY ORDERS VIEW -->
     <div id="myOrdersView" class="glass-card hidden">
       <h3 style="margin-bottom:14px;">My Live Print Orders & Pickup Tokens</h3>
       <div id="ordersContainer"></div>
@@ -604,6 +594,8 @@ async function handleFiles(files) {
         copies: 1,
         finishing: 'none'
       });
+    } else {
+      alert(data.error || 'Upload failed');
     }
   }
   document.getElementById('fileInput').value = '';

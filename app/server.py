@@ -1,4 +1,3 @@
-import cgi
 import hashlib
 import http.server
 import json
@@ -24,6 +23,34 @@ os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 DB_LOCK = threading.Lock()
+
+
+def parse_multipart_upload(content_type, body_bytes):
+    m = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', content_type, re.IGNORECASE)
+    if not m:
+        return None, None
+    boundary = (m.group(1) or m.group(2)).encode("latin-1")
+    delimiter = b"--" + boundary
+    for part in body_bytes.split(delimiter):
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        if not part or part.startswith(b"--"):
+            continue
+        head_bytes, sep, data_bytes = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        if data_bytes.endswith(b"\r\n"):
+            data_bytes = data_bytes[:-2]
+        head_text = head_bytes.decode("utf-8", errors="replace")
+        fn_match = re.search(r'filename="([^"]*)"', head_text, re.IGNORECASE)
+        if fn_match:
+            filename = os.path.basename(fn_match.group(1) or "document.pdf")
+            return filename, data_bytes
+        fn_star = re.search(r"filename\*=UTF-8''([^\r\n;]+)", head_text, re.IGNORECASE)
+        if fn_star:
+            filename = os.path.basename(urllib.parse.unquote(fn_star.group(1)) or "document.pdf")
+            return filename, data_bytes
+    return None, None
 
 
 def get_db():
@@ -149,7 +176,6 @@ def init_db():
         for k, v in defaults.items():
             c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
-        # Seed demo faculty account
         c.execute(
             """INSERT OR IGNORE INTO students (usn, full_name, email, phone, password_hash, role, pending_dues, created_at)
                VALUES (?, ?, ?, ?, ?, ?, 0.0, ?)""",
@@ -178,13 +204,11 @@ def detect_pdf_pages(file_path, filename):
     try:
         with open(file_path, "rb") as f:
             raw = f.read()
-        # Look for /Count N in Pages dictionary first
         counts = re.findall(rb"/Type\s*/Pages\b[^>]*?/Count\s+(\d+)", raw, re.DOTALL)
         if counts:
             vals = [int(x) for x in counts if int(x) > 0]
             if vals:
                 return max(vals)
-        # Fallback: count individual /Type /Page objects
         pages = re.findall(rb"/Type\s*/Page\b(?!s)", raw)
         if pages:
             return len(pages)
@@ -224,7 +248,6 @@ def parse_page_range(range_str, total_pages):
     if not selected:
         return total_pages, "all"
 
-    # Build normalized string
     sorted_p = sorted(selected)
     ranges = []
     start = prev = sorted_p[0]
@@ -465,25 +488,21 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        # File Upload Endpoint
         if path == "/api/upload":
-            ctype, pdict = cgi.parse_header(self.headers.get("Content-Type", ""))
-            if ctype != "multipart/form-data":
+            ctype = self.headers.get("Content-Type", "")
+            if "multipart/form-data" not in ctype.lower():
                 return self.send_json({"ok": False, "error": "Multipart form required"}, 400)
-            pdict["boundary"] = bytes(pdict["boundary"], "utf-8")
-            form = cgi.FieldStorage(
-                fp=self.rfile,
-                headers=self.headers,
-                environ={"REQUEST_METHOD": "POST", "CONTENT_TYPE": self.headers["Content-Type"]},
-            )
-            if "file" not in form:
+            content_len = int(self.headers.get("Content-Length", 0))
+            if content_len <= 0:
+                return self.send_json({"ok": False, "error": "Empty upload"}, 400)
+            raw_body = self.rfile.read(content_len)
+            orig_name, file_bytes = parse_multipart_upload(ctype, raw_body)
+            if not orig_name or file_bytes is None:
                 return self.send_json({"ok": False, "error": "No file uploaded"}, 400)
-            file_item = form["file"]
-            orig_name = os.path.basename(file_item.filename or "document.pdf")
             file_id = uuid.uuid4().hex[:12]
             stored_path = os.path.join(UPLOAD_DIR, f"{file_id}_{orig_name}")
             with open(stored_path, "wb") as out:
-                out.write(file_item.file.read())
+                out.write(file_bytes)
 
             detected_pages = detect_pdf_pages(stored_path, orig_name)
             with DB_LOCK:
@@ -506,7 +525,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
 
         data = self.read_json_body()
 
-        # Student Registration: Send One-Time OTP
         if path == "/api/auth/send-otp":
             usn = (data.get("usn") or "").strip().upper()
             email = (data.get("email") or "").strip()
@@ -534,7 +552,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 }
             )
 
-        # Student Registration: Complete Setup
         if path == "/api/auth/register":
             usn = (data.get("usn") or "").strip().upper()
             full_name = (data.get("full_name") or "").strip()
@@ -560,7 +577,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Student / Faculty Login
         if path == "/api/auth/login":
             usn = (data.get("usn") or "").strip().upper()
             password = (data.get("password") or "").strip()
@@ -582,7 +598,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 }
             )
 
-        # Shopkeeper Login
         if path == "/api/shopkeeper/login":
             user = (data.get("username") or "").strip()
             pw = (data.get("password") or "").strip()
@@ -594,7 +609,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             return self.send_json({"ok": False, "error": "Invalid shopkeeper credentials"}, 401)
 
-        # Place New Print Order (with Page Ranges + Spiral Binding / Lamination + Khata Carryover)
         if path == "/api/orders/create":
             usn = (data.get("usn") or "").strip().upper()
             items = data.get("items") or []
@@ -644,15 +658,13 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         if color_mode == "bw":
                             if duplex:
                                 sheets = (sel_pages + 1) // 2
-                                rate = bw_d
-                                p_cost = sheets * rate * copies
+                                p_cost = sheets * bw_d * copies
                             else:
                                 p_cost = sel_pages * bw_s * copies
                         else:
                             if duplex:
                                 sheets = (sel_pages + 1) // 2
-                                rate = col_d
-                                p_cost = sheets * rate * copies
+                                p_cost = sheets * col_d * copies
                             else:
                                 p_cost = sel_pages * col_s * copies
 
@@ -688,7 +700,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 prev_dues = 0.0 if is_faculty else round(float(stu["pending_dues"] or 0.0), 2)
                 grand_total = round(print_total + finishing_total + prev_dues, 2)
 
-                # Generate sequential daily pickup token
                 today_prefix = datetime.now().strftime("%Y-%m-%d")
                 cnt_row = conn.execute(
                     "SELECT COUNT(*) AS cnt FROM orders WHERE created_at LIKE ?",
@@ -698,7 +709,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 order_id = f"ORD-{random.randint(10000, 99999)}"
                 now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-                # Update student's total unpaid balance
                 if not is_faculty:
                     conn.execute(
                         "UPDATE students SET pending_dues = ? WHERE usn = ?",
@@ -741,7 +751,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 }
             )
 
-        # Student Cancel Pending Order
         if path == "/api/orders/cancel":
             order_id = (data.get("order_id") or "").strip()
             usn = (data.get("usn") or "").strip().upper()
@@ -758,7 +767,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE order_id = ?",
                     (now_str, order_id),
                 )
-                # Restore student's previous dues (remove current order's print + finishing charges)
                 if ord_row["payment_status"] == "unpaid" and ord_row["role"] != "faculty":
                     conn.execute(
                         "UPDATE students SET pending_dues = ? WHERE usn = ?",
@@ -768,7 +776,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Student Submit Feedback
         if path == "/api/orders/feedback":
             order_id = (data.get("order_id") or "").strip()
             rating = max(1, min(5, int(data.get("rating") or 5)))
@@ -783,7 +790,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Approve & Direct Print (with Printer 1-4 Routing!)
         if path == "/api/orders/approve":
             order_id = (data.get("order_id") or "").strip()
             target_printer = (data.get("target_printer") or "auto").strip()
@@ -827,7 +833,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         ),
                     )
 
-                # Deduct paper stock
                 st = get_settings_dict(conn)
                 new_stock = max(0, int(float(st.get("paper_stock", 2500))) - sheets_used)
                 conn.execute("UPDATE settings SET value = ? WHERE key = 'paper_stock'", (str(new_stock),))
@@ -841,7 +846,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Mark Order Paid (Instant Sync to Student Dues = 0)
         if path == "/api/orders/mark-paid":
             order_id = (data.get("order_id") or "").strip()
             with DB_LOCK:
@@ -863,7 +867,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Clear Student Khata Dues Directly
         if path == "/api/dues/clear":
             usn = (data.get("usn") or "").strip().upper()
             with DB_LOCK:
@@ -878,7 +881,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Update Settings, Rates, 4 Printers & Credentials
         if path == "/api/shopkeeper/settings":
             with DB_LOCK:
                 conn = get_db()
@@ -915,7 +917,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Printer Agent: Claim Next Matching Job (4-Printer Routing Engine!)
         if path == "/api/print-jobs/claim":
             slot = (data.get("printer_slot") or "PRINTER-1").strip().upper()
             pc_name = (data.get("pc_name") or "PC-1").strip()
@@ -930,7 +931,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     (slot, pc_name, win_printer, ",".join(modes), time.time()),
                 )
 
-                # Priority 1: Jobs specifically assigned to this printer slot (e.g., PRINTER-1..4)
                 job = conn.execute(
                     """SELECT * FROM print_jobs
                        WHERE status = 'queued' AND UPPER(target_printer) = ?
@@ -938,7 +938,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     (slot,),
                 ).fetchone()
 
-                # Priority 2: Auto-routed jobs matching this printer's color mode (bw vs color)
                 if not job and modes:
                     placeholders = ",".join("?" for _ in modes)
                     job = conn.execute(
@@ -967,7 +966,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True, "job": None})
 
-        # Printer Agent: Mark Print Job Complete
         if path == "/api/print-jobs/complete":
             job_id = (data.get("job_id") or "").strip()
             slot = (data.get("printer_slot") or "").strip()

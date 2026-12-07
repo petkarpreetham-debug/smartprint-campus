@@ -64,7 +64,6 @@ def execute_windows_print(file_path, copies, duplex, page_range):
     duplex_str = "duplex" if duplex else "simplex"
     pr = (page_range or "").strip()
 
-    # Use SumatraPDF if installed (supports exact printer name + custom page ranges!)
     if SUMATRA_EXE and file_path.lower().endswith(".pdf"):
         settings_parts = [duplex_str, f"{copies}x"]
         if pr and pr.lower() != "all":
@@ -79,7 +78,6 @@ def execute_windows_print(file_path, copies, duplex, page_range):
         subprocess.run(cmd, check=True)
         return
 
-    # Fallback: Built-in Windows print verb (uses default printer or temporarily sets target printer)
     if PRINTER_NAME:
         try:
             subprocess.run(
