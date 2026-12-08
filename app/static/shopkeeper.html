@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
 <title>SmartPrint Command Center — 4-Printer Shop Console</title>
 <style>
   :root {
@@ -247,7 +248,7 @@
     <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History <span id="badgeHistory">(0)</span></button>
     <button class="nav-btn" id="tDues" onclick="switchTab('dues')">Student Khata Ledger</button>
     <button class="nav-btn" id="tEarnings" onclick="switchTab('earnings')">🔒 Private Earnings & Cash Reset</button>
-    <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Credentials</button>
+    <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Google SEO</button>
   </div>
 
   <div id="searchBarWrap" style="margin-bottom:14px;">
@@ -324,9 +325,18 @@
     </div>
 
     <h3 style="margin-bottom:14px; color:var(--amber);">3. Private Shopkeeper Login Credentials</h3>
-    <div class="settings-grid" style="margin-bottom:18px;">
+    <div class="settings-grid" style="margin-bottom:20px;">
       <div><label>Shopkeeper Username</label><input type="text" id="setShopUser" /></div>
       <div><label>New Password (leave blank to keep current)</label><input type="password" id="setShopPass" placeholder="Enter new password" /></div>
+    </div>
+
+    <h3 style="margin-bottom:8px; color:#38bdf8;">4. Google Search Console Verification (Make Available on Google)</h3>
+    <p style="font-size:0.82rem; color:var(--muted); margin-bottom:10px;">
+      Paste the HTML meta tag or verification code from <b>Google Search Console</b> below so Google verifies your website automatically (while keeping <code>/shopkeeper</code> hidden from search results).
+    </p>
+    <div style="margin-bottom:18px; max-width:620px;">
+      <label>Google Site Verification Code or Full &lt;meta&gt; Tag</label>
+      <input type="text" id="setGoogleCode" placeholder='e.g. abc123XYZ... or <meta name="google-site-verification" content="..." />' />
     </div>
 
     <button class="btn btn-emerald" onclick="saveSettings()">Save All Settings</button>
@@ -501,6 +511,7 @@ function renderAll() {
     document.getElementById('setDemand').value = s.demand_fee_rate;
     document.getElementById('setStock').value = s.paper_stock;
     document.getElementById('setShopUser').value = s.shop_user;
+    document.getElementById('setGoogleCode').value = s.google_verification_code || '';
     settingsLoaded = true;
   }
 
@@ -712,7 +723,8 @@ async function saveSettings() {
     demand_fee_rate: document.getElementById('setDemand').value,
     paper_stock: document.getElementById('setStock').value,
     shop_user: document.getElementById('setShopUser').value,
-    shop_pass: document.getElementById('setShopPass').value
+    shop_pass: document.getElementById('setShopPass').value,
+    google_verification_code: document.getElementById('setGoogleCode').value
   };
   await fetch('/api/shopkeeper/settings', {
     method: 'POST',
@@ -720,7 +732,7 @@ async function saveSettings() {
     body: JSON.stringify(payload)
   });
   document.getElementById('setShopPass').value = '';
-  alert('Settings, Rates & Demand Fee saved!');
+  alert('Settings, Rates & Google Search Verification saved!');
   loadState();
 }
 

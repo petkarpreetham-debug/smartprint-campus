@@ -1,4 +1,5 @@
 import hashlib
+import html
 import http.server
 import json
 import os
@@ -17,7 +18,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
-DB_PATH = os.path.join(DATA_DIR, "smartprint_pro_v5.db")
+DB_PATH = os.path.join(DATA_DIR, "smartprint_pro_v6.db")
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -32,6 +33,16 @@ def now_ist_str():
 
 def today_ist_str():
     return datetime.now(IST).strftime("%Y-%m-%d")
+
+
+def extract_google_verification_token(raw_val):
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    m = re.search(r'content\s*=\s*["\']([^"\']+)["\']', val, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    return re.sub(r"[^A-Za-z0-9._-]", "", val)
 
 
 def parse_multipart_upload(content_type, body_bytes):
@@ -169,6 +180,7 @@ def init_db():
         defaults = {
             "shop_user": "admin",
             "shop_pass": "smartprint123",
+            "google_verification_code": "",
             "bw_single_rate": "2.0",
             "bw_duplex_rate": "3.0",
             "color_single_rate": "10.0",
@@ -285,6 +297,20 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def get_public_base_url(self):
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost:8000").strip()
+        proto = (self.headers.get("X-Forwarded-Proto") or ("https" if "onrender.com" in host else "http")).strip()
+        return f"{proto}://{host}"
+
+    def send_text(self, text, content_type="text/plain; charset=utf-8", status=200):
+        body = text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def send_json(self, data, status=200):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
@@ -295,17 +321,31 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_html_file(self, filepath):
+    def send_html_file(self, filepath, inject_google_tag=False, noindex=False):
         if not os.path.exists(filepath):
             self.send_error(404, "Page not found")
             return
-        with open(filepath, "rb") as f:
-            content = f.read()
+        with open(filepath, "r", encoding="utf-8") as f:
+            html_str = f.read()
+
+        if inject_google_tag:
+            with DB_LOCK:
+                conn = get_db()
+                st = get_settings_dict(conn)
+                conn.close()
+            gcode = extract_google_verification_token(st.get("google_verification_code", ""))
+            if gcode:
+                meta_tag = f'<meta name="google-site-verification" content="{html.escape(gcode, quote=True)}" />\n'
+                html_str = html_str.replace("</head>", meta_tag + "</head>", 1)
+
+        content = html_str.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Pragma", "no-cache")
+        if noindex:
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.end_headers()
         self.wfile.write(content)
 
@@ -332,10 +372,38 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
 
+        # SEO & Google Search Console Support Endpoints
+        if path == "/robots.txt":
+            base_url = self.get_public_base_url()
+            robots = (
+                "User-agent: *\n"
+                "Allow: /\n"
+                "Disallow: /shopkeeper\n"
+                "Disallow: /api/\n"
+                f"Sitemap: {base_url}/sitemap.xml\n"
+            )
+            return self.send_text(robots, "text/plain; charset=utf-8")
+
+        if path == "/sitemap.xml":
+            base_url = self.get_public_base_url()
+            today = today_ist_str()
+            sitemap = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                "  <url>\n"
+                f"    <loc>{html.escape(base_url)}/</loc>\n"
+                f"    <lastmod>{today}</lastmod>\n"
+                "    <changefreq>daily</changefreq>\n"
+                "    <priority>1.0</priority>\n"
+                "  </url>\n"
+                "</urlset>\n"
+            )
+            return self.send_text(sitemap, "application/xml; charset=utf-8")
+
         if path == "/" or path == "/index.html":
-            return self.send_html_file(os.path.join(STATIC_DIR, "student.html"))
+            return self.send_html_file(os.path.join(STATIC_DIR, "student.html"), inject_google_tag=True)
         if path == "/shopkeeper":
-            return self.send_html_file(os.path.join(STATIC_DIR, "shopkeeper.html"))
+            return self.send_html_file(os.path.join(STATIC_DIR, "shopkeeper.html"), noindex=True)
 
         if path == "/api/public-config":
             with DB_LOCK:
@@ -502,6 +570,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     "dues_ledger": [dict(s) for s in dues_students],
                     "settings": {
                         "shop_user": st.get("shop_user", "admin"),
+                        "google_verification_code": st.get("google_verification_code", ""),
                         "bw_single_rate": float(st.get("bw_single_rate", 2.0)),
                         "bw_duplex_rate": float(st.get("bw_duplex_rate", 3.0)),
                         "color_single_rate": float(st.get("color_single_rate", 10.0)),
@@ -976,7 +1045,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Mark Order Completed -> Removes from Live Print Queue & Moves to Print History
         if path == "/api/orders/complete":
             order_id = (data.get("order_id") or "").strip()
             with DB_LOCK:
@@ -986,7 +1054,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     conn.close()
                     return self.send_json({"ok": False, "error": "Order not found"}, 404)
 
-                # If order was still pending (printed manually via browser), deduct paper stock now
                 if ord_row["status"] == "pending":
                     items = json.loads(ord_row["items_json"] or "[]")
                     sheets_used = 0
@@ -1014,7 +1081,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
-        # Shopkeeper: Reopen from Print History back to Live Queue if needed
         if path == "/api/orders/reopen":
             order_id = (data.get("order_id") or "").strip()
             with DB_LOCK:
@@ -1091,6 +1157,12 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
                             (k, str(data[k]).strip()),
                         )
+                if "google_verification_code" in data:
+                    clean_gcode = extract_google_verification_token(data.get("google_verification_code", ""))
+                    conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES ('google_verification_code', ?)",
+                        (clean_gcode,),
+                    )
                 if data.get("shop_pass") and str(data["shop_pass"]).strip():
                     conn.execute(
                         "INSERT OR REPLACE INTO settings (key, value) VALUES ('shop_pass', ?)",
@@ -1186,7 +1258,7 @@ if __name__ == "__main__":
         local_ip = "127.0.0.1"
 
     print("=" * 72)
-    print("  SMARTPRINT PRO V5 IS RUNNING! (Complete->History • Demand Fees)")
+    print("  SMARTPRINT PRO V6 IS RUNNING! (Google Search Ready • Complete->History)")
     print(f"  Student / Faculty Portal : http://{local_ip}:{port}/")
     print(f"  Shopkeeper Private Link  : http://{local_ip}:{port}/shopkeeper")
     print("=" * 72)
