@@ -17,7 +17,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
-DB_PATH = os.path.join(DATA_DIR, "smartprint_pro.db")
+DB_PATH = os.path.join(DATA_DIR, "smartprint_pro_v4.db")
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -122,6 +122,9 @@ def init_db():
                 items_json TEXT,
                 print_total REAL DEFAULT 0.0,
                 finishing_total REAL DEFAULT 0.0,
+                demand_fee REAL DEFAULT 0.0,
+                demand_note TEXT DEFAULT '',
+                is_urgent INTEGER DEFAULT 0,
                 previous_dues_added REAL DEFAULT 0.0,
                 grand_total REAL DEFAULT 0.0,
                 payment_method TEXT DEFAULT 'cash_counter',
@@ -172,6 +175,7 @@ def init_db():
             "color_duplex_rate": "18.0",
             "spiral_rate": "30.0",
             "lamination_rate": "20.0",
+            "demand_fee_rate": "15.0",
             "paper_stock": "2500",
             "cash_reset_at": "1970-01-01 00:00:00",
             "total_earned_reset_at": "1970-01-01 00:00:00",
@@ -348,6 +352,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         "color_duplex": float(st.get("color_duplex_rate", 18.0)),
                         "spiral": float(st.get("spiral_rate", 30.0)),
                         "lamination": float(st.get("lamination_rate", 20.0)),
+                        "demand_fee": float(st.get("demand_fee_rate", 15.0)),
                     },
                 }
             )
@@ -392,6 +397,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         "color_duplex": float(st.get("color_duplex_rate", 18.0)),
                         "spiral": float(st.get("spiral_rate", 30.0)),
                         "lamination": float(st.get("lamination_rate", 20.0)),
+                        "demand_fee": float(st.get("demand_fee_rate", 15.0)),
                     },
                 }
             )
@@ -401,7 +407,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn = get_db()
                 st = get_settings_dict(conn)
                 orders = conn.execute(
-                    "SELECT * FROM orders ORDER BY created_at DESC LIMIT 150"
+                    "SELECT * FROM orders ORDER BY is_urgent DESC, created_at DESC LIMIT 150"
                 ).fetchall()
                 dues_students = conn.execute(
                     "SELECT usn, full_name, phone, pending_dues FROM students WHERE pending_dues > 0.01 ORDER BY pending_dues DESC"
@@ -498,6 +504,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         "color_duplex_rate": float(st.get("color_duplex_rate", 18.0)),
                         "spiral_rate": float(st.get("spiral_rate", 30.0)),
                         "lamination_rate": float(st.get("lamination_rate", 20.0)),
+                        "demand_fee_rate": float(st.get("demand_fee_rate", 15.0)),
                         "paper_stock": int(float(st.get("paper_stock", 2500))),
                         "printer_1_label": st.get("printer_1_label", "Printer 1 • B&W Laser"),
                         "printer_1_mode": st.get("printer_1_mode", "bw"),
@@ -513,6 +520,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
 
         if path.startswith("/api/files/"):
             file_id = path.split("/api/files/", 1)[1].strip()
+            inline_mode = qs.get("inline", ["0"])[0] == "1"
             with DB_LOCK:
                 conn = get_db()
                 row = conn.execute("SELECT * FROM files WHERE file_id = ?", (file_id,)).fetchone()
@@ -521,9 +529,12 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_error(404, "File not found")
             with open(row["stored_path"], "rb") as f:
                 blob = f.read()
+            fn_lower = row["filename"].lower()
+            ctype = "application/pdf" if fn_lower.endswith(".pdf") else "application/octet-stream"
+            disp = "inline" if inline_mode else "attachment"
             self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Disposition", f'attachment; filename="{row["filename"]}"')
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Disposition", f'{disp}; filename="{row["filename"]}"')
             self.send_header("Content-Length", str(len(blob)))
             self.end_headers()
             self.wfile.write(blob)
@@ -684,10 +695,41 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True, "reset_at": now_str})
 
+        # Shopkeeper: Add / Update Custom Demand Fee on an Order
+        if path == "/api/orders/add-demand-fee":
+            order_id = (data.get("order_id") or "").strip()
+            extra_fee = max(0.0, float(data.get("demand_fee") or 0.0))
+            note = (data.get("demand_note") or "On-Demand Service Fee").strip()
+            with DB_LOCK:
+                conn = get_db()
+                ord_row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+                if not ord_row:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Order not found"}, 404)
+                old_fee = float(ord_row["demand_fee"] or 0.0)
+                diff = round(extra_fee - old_fee, 2)
+                new_grand = round(max(0.0, float(ord_row["grand_total"] or 0.0) + diff), 2)
+                now_str = now_ist_str()
+                conn.execute(
+                    """UPDATE orders
+                       SET demand_fee = ?, demand_note = ?, is_urgent = ?, grand_total = ?, updated_at = ?
+                       WHERE order_id = ?""",
+                    (round(extra_fee, 2), note, 1 if extra_fee > 0 else 0, new_grand, now_str, order_id),
+                )
+                if ord_row["payment_status"] == "unpaid" and ord_row["role"] != "faculty":
+                    stu = conn.execute("SELECT pending_dues FROM students WHERE usn = ?", (ord_row["usn"],)).fetchone()
+                    if stu:
+                        new_dues = round(max(0.0, float(stu["pending_dues"] or 0.0) + diff), 2)
+                        conn.execute("UPDATE students SET pending_dues = ? WHERE usn = ?", (new_dues, ord_row["usn"]))
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True})
+
         if path == "/api/orders/create":
             usn = (data.get("usn") or "").strip().upper()
             items = data.get("items") or []
             pay_method = data.get("payment_method") or "cash_counter"
+            is_urgent = bool(data.get("is_urgent", False))
             if not usn or not items:
                 return self.send_json({"ok": False, "error": "Please upload at least one document"}, 400)
 
@@ -708,6 +750,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 col_d = float(st.get("color_duplex_rate", 18.0))
                 spiral_rate = float(st.get("spiral_rate", 30.0))
                 lam_rate = float(st.get("lamination_rate", 20.0))
+                demand_rate = float(st.get("demand_fee_rate", 15.0))
 
                 is_faculty = stu["role"] == "faculty"
                 print_total = 0.0
@@ -775,8 +818,10 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     conn.close()
                     return self.send_json({"ok": False, "error": "Uploaded file expired — please re-upload your PDF and click Place Print Order."}, 400)
 
+                demand_fee = 0.0 if is_faculty else (round(demand_rate, 2) if is_urgent else 0.0)
+                demand_note = "On-Demand Urgent Priority" if is_urgent else ""
                 prev_dues = 0.0 if is_faculty else round(float(stu["pending_dues"] or 0.0), 2)
-                grand_total = round(print_total + finishing_total + prev_dues, 2)
+                grand_total = round(print_total + finishing_total + demand_fee + prev_dues, 2)
 
                 today_prefix = today_ist_str()
                 cnt_row = conn.execute(
@@ -796,10 +841,11 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.execute(
                     """INSERT INTO orders (
                         order_id, token_num, usn, student_name, role, items_json,
-                        print_total, finishing_total, previous_dues_added, grand_total,
+                        print_total, finishing_total, demand_fee, demand_note, is_urgent,
+                        previous_dues_added, grand_total,
                         payment_method, payment_status, status, assigned_printer,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'auto', ?, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'auto', ?, ?)""",
                     (
                         order_id,
                         token_num,
@@ -809,6 +855,9 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                         json.dumps(processed_items),
                         round(print_total, 2),
                         round(finishing_total, 2),
+                        demand_fee,
+                        demand_note,
+                        1 if is_urgent else 0,
                         prev_dues,
                         grand_total,
                         pay_method,
@@ -969,6 +1018,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     "color_duplex_rate",
                     "spiral_rate",
                     "lamination_rate",
+                    "demand_fee_rate",
                     "paper_stock",
                     "printer_1_label",
                     "printer_1_mode",
@@ -1081,7 +1131,7 @@ if __name__ == "__main__":
         local_ip = "127.0.0.1"
 
     print("=" * 72)
-    print("  SMARTPRINT PRO V3 IS RUNNING! (4-Printer • Page Ranges • Spiral)")
+    print("  SMARTPRINT PRO V4 IS RUNNING! (Demand Fees • 4-Printer • No .bat)")
     print(f"  Student / Faculty Portal : http://{local_ip}:{port}/")
     print(f"  Shopkeeper Private Link  : http://{local_ip}:{port}/shopkeeper")
     print("=" * 72)

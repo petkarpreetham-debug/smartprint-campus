@@ -38,8 +38,8 @@ def find_sumatra():
 SUMATRA_EXE = find_sumatra()
 
 
-def post_json(path, payload):
-    url = f"{API_BASE}{path}"
+def post_json(api_base, path, payload):
+    url = f"{api_base.rstrip('/')}{path}"
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -51,15 +51,15 @@ def post_json(path, payload):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def download_file(file_id, filename):
-    url = f"{API_BASE}/api/files/{file_id}"
+def download_file(api_base, file_id, filename):
+    url = f"{api_base.rstrip('/')}/api/files/{file_id}"
     safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in filename)
     out_path = os.path.join(tempfile.gettempdir(), f"smartprint_{file_id}_{safe_name}")
     urllib.request.urlretrieve(url, out_path)
     return out_path
 
 
-def execute_windows_print(file_path, copies, duplex, page_range):
+def execute_windows_print(file_path, copies, duplex, page_range, printer_name=""):
     copies = max(1, int(copies))
     duplex_str = "duplex" if duplex else "simplex"
     pr = (page_range or "").strip()
@@ -70,22 +70,22 @@ def execute_windows_print(file_path, copies, duplex, page_range):
             settings_parts.append(pr)
         settings = ",".join(settings_parts)
         cmd = [SUMATRA_EXE]
-        if PRINTER_NAME:
-            cmd.extend(["-print-to", PRINTER_NAME])
+        if printer_name:
+            cmd.extend(["-print-to", printer_name])
         else:
             cmd.append("-print-to-default")
         cmd.extend(["-print-settings", settings, "-silent", file_path])
         subprocess.run(cmd, check=True)
         return
 
-    if PRINTER_NAME:
+    if printer_name:
         try:
             subprocess.run(
                 [
                     "powershell",
                     "-NoProfile",
                     "-Command",
-                    f'(New-Object -ComObject WScript.Network).SetDefaultPrinter("{PRINTER_NAME}")',
+                    f'(New-Object -ComObject WScript.Network).SetDefaultPrinter("{printer_name}")',
                 ],
                 check=False,
             )
@@ -98,26 +98,33 @@ def execute_windows_print(file_path, copies, duplex, page_range):
         time.sleep(1.8)
 
 
-def main():
-    print("=" * 72)
-    print(f"  SMARTPRINT PRO PRINTER AGENT — {PRINTER_SLOT}")
-    print(f"  Cloud Server   : {API_BASE}")
-    print(f"  Workstation    : {PC_NAME}")
-    print(f"  Target Printer : {PRINTER_NAME or 'Windows Default Printer'}")
-    print(f"  Color Modes    : {', '.join(SUPPORTED_MODES).upper()}")
-    print(f"  SumatraPDF     : {'FOUND (Exact Printer + Page Range Ready)' if SUMATRA_EXE else 'Not installed (Using Windows Default Print)'}")
-    print(f"  Direct Print   : {'ENABLED' if ENABLE_REAL_PRINT else 'SIMULATION'}")
-    print("=" * 72)
+def run_agent_loop(
+    api_base=API_BASE,
+    pc_name=PC_NAME,
+    printer_slot=PRINTER_SLOT,
+    printer_name=PRINTER_NAME,
+    supported_modes=SUPPORTED_MODES,
+    enable_real_print=ENABLE_REAL_PRINT,
+    stop_event=None,
+    log_fn=print,
+):
+    slot = printer_slot.strip().upper()
+    modes = [m.strip().lower() for m in supported_modes if m.strip()]
+    log_fn(f"[{slot}] Connected to {api_base} | Target: {printer_name or 'Windows Default'} | Modes: {','.join(modes).upper()}")
 
     while True:
+        if stop_event is not None and stop_event.is_set():
+            log_fn(f"[{slot}] Stopped.")
+            break
         try:
             res = post_json(
+                api_base,
                 "/api/print-jobs/claim",
                 {
-                    "printer_slot": PRINTER_SLOT,
-                    "pc_name": PC_NAME,
-                    "windows_printer": PRINTER_NAME or "Windows Default",
-                    "supported_color_modes": SUPPORTED_MODES,
+                    "printer_slot": slot,
+                    "pc_name": pc_name,
+                    "windows_printer": printer_name or "Windows Default",
+                    "supported_color_modes": modes,
                 },
             )
             job = res.get("job")
@@ -130,33 +137,32 @@ def main():
             copies = job.get("copies", 1)
             duplex = bool(job.get("duplex", False))
             page_range = job.get("page_range", "all")
-            finishing = job.get("finishing", "none")
 
-            print(
-                f"\n[PRINTING] Job {jid} | Token #{job.get('token_num', 0):02d} | {fname} | "
-                f"Pages: {page_range} | {job.get('color_mode', 'bw').upper()} | "
-                f"Copies: {copies} | Finishing: {finishing}"
+            log_fn(
+                f"[{slot}] Printing Token #{job.get('token_num', 0):02d} • {fname} "
+                f"(Pages: {page_range}, {job.get('color_mode', 'bw').upper()}, {copies}x)"
             )
 
-            local_path = download_file(job["file_id"], fname)
-            if ENABLE_REAL_PRINT and platform.system() == "Windows":
-                execute_windows_print(local_path, copies, duplex, page_range)
+            local_path = download_file(api_base, job["file_id"], fname)
+            if enable_real_print and platform.system() == "Windows":
+                execute_windows_print(local_path, copies, duplex, page_range, printer_name)
             else:
                 time.sleep(1.0)
 
             post_json(
+                api_base,
                 "/api/print-jobs/complete",
-                {"job_id": jid, "printer_slot": PRINTER_SLOT},
+                {"job_id": jid, "printer_slot": slot},
             )
-            print(f"[COMPLETED] Job {jid} finished on {PRINTER_SLOT}!")
+            log_fn(f"[{slot}] Completed Job {jid}!")
 
         except urllib.error.URLError as e:
-            print(f"[WAITING] Reconnecting to server ({e.reason})...")
+            log_fn(f"[{slot}] Reconnecting ({e.reason})...")
             time.sleep(3.0)
         except Exception as exc:
-            print(f"[ERROR] {exc}")
+            log_fn(f"[{slot}] Error: {exc}")
             time.sleep(2.5)
 
 
 if __name__ == "__main__":
-    main()
+    run_agent_loop()

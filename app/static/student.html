@@ -221,12 +221,24 @@
   }
   .finish-name { font-weight: 800; font-size: 0.83rem; color: #1e293b; margin-top: 4px; }
   .finish-price { font-size: 0.76rem; color: #4f46e5; font-weight: 700; }
+  .demand-banner {
+    margin-top: 18px;
+    background: #fffbeb;
+    border: 1.5px solid #fcd34d;
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
   .summary-box {
     background: linear-gradient(135deg, #0f172a, #1e293b);
     color: #fff;
     border-radius: 16px;
     padding: 20px;
-    margin-top: 20px;
+    margin-top: 16px;
   }
   .sum-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.94rem; color: #cbd5e1; }
   .sum-total {
@@ -253,6 +265,15 @@
     padding: 4px 12px;
     border-radius: 999px;
     font-size: 0.9rem;
+  }
+  .urgent-badge {
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #f59e0b;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.74rem;
   }
   .status-pill {
     padding: 4px 11px;
@@ -294,7 +315,7 @@
       </svg>
       <div>
         <div class="brand-title">SmartPrint Campus <span class="brand-badge">4-Printer Express</span></div>
-        <div class="brand-sub">Custom Page Ranges • Spiral Binding • Lamination • Zero-Queue Pickup</div>
+        <div class="brand-sub">Custom Page Ranges • Spiral Binding • Lamination • On-Demand Priority</div>
       </div>
     </div>
     <div style="font-size:0.82rem; color:#a5f3fc; font-weight:700;">● Live Cloud Sync Active</div>
@@ -336,7 +357,7 @@
           <span class="f-pill">📄 Custom Page Ranges</span>
           <span class="f-pill">🌀 Spiral Binding</span>
           <span class="f-pill">✨ Lamination</span>
-          <span class="f-pill">⚡ 4-Printer Fast Queue</span>
+          <span class="f-pill">⚡ On-Demand Priority</span>
         </div>
       </div>
 
@@ -431,9 +452,24 @@
       <div id="uploadedList"></div>
 
       <div id="checkoutArea" class="hidden">
+        <!-- ON-DEMAND / DEMAND FEE OPTION -->
+        <div class="demand-banner">
+          <div>
+            <div style="font-weight:800; color:#92400e; font-size:0.95rem;">⚡ Need Urgent / On-Demand Priority Printing?</div>
+            <div style="font-size:0.8rem; color:#78350f;">Pins your order at the top of the shopkeeper's queue for immediate printing.</div>
+          </div>
+          <div style="min-width:240px;">
+            <select id="demandSelect" onchange="renderCart()">
+              <option value="standard">Standard Queue (₹0 Demand Fee)</option>
+              <option value="urgent" id="urgentOptLabel">On-Demand Urgent Priority (+₹15.00)</option>
+            </select>
+          </div>
+        </div>
+
         <div class="summary-box">
           <div class="sum-row"><span>Printing Charges</span><span id="sumPrint">₹0.00</span></div>
           <div class="sum-row"><span>Spiral Binding & Lamination</span><span id="sumFinish">₹0.00</span></div>
+          <div class="sum-row"><span>On-Demand Priority Fee</span><span id="sumDemand">₹0.00</span></div>
           <div class="sum-row"><span>Previous Unpaid Khata Dues</span><span id="sumDues">₹0.00</span></div>
           <div class="sum-total"><span>Total Payable at Counter</span><span id="sumGrand">₹0.00</span></div>
 
@@ -462,7 +498,7 @@
 
 <script>
 let currentStudent = null;
-let rates = { bw_single: 2, bw_duplex: 3, color_single: 10, color_duplex: 18, spiral: 30, lamination: 20 };
+let rates = { bw_single: 2, bw_duplex: 3, color_single: 10, color_duplex: 18, spiral: 30, lamination: 20, demand_fee: 15 };
 let cartItems = [];
 let pollTimer = null;
 
@@ -643,6 +679,11 @@ function renderCart() {
   }
   checkoutEl.classList.remove('hidden');
 
+  const urgentOpt = document.getElementById('urgentOptLabel');
+  if (urgentOpt) {
+    urgentOpt.textContent = `On-Demand Urgent Priority (+₹${Number(rates.demand_fee || 15).toFixed(2)})`;
+  }
+
   let printSum = 0;
   let finishSum = 0;
   const isFac = currentStudent && currentStudent.role === 'faculty';
@@ -733,11 +774,15 @@ function renderCart() {
     `;
   }).join('');
 
+  const isUrgent = document.getElementById('demandSelect').value === 'urgent';
+  const demandFee = isFac ? 0 : (isUrgent ? Number(rates.demand_fee || 15) : 0);
   const prevDues = isFac ? 0 : (currentStudent ? currentStudent.pending_dues : 0);
+
   document.getElementById('sumPrint').textContent = `₹${printSum.toFixed(2)}`;
   document.getElementById('sumFinish').textContent = `₹${finishSum.toFixed(2)}`;
+  document.getElementById('sumDemand').textContent = `₹${demandFee.toFixed(2)}`;
   document.getElementById('sumDues').textContent = `₹${prevDues.toFixed(2)}`;
-  document.getElementById('sumGrand').textContent = `₹${(printSum + finishSum + prevDues).toFixed(2)}`;
+  document.getElementById('sumGrand').textContent = `₹${(printSum + finishSum + demandFee + prevDues).toFixed(2)}`;
 }
 
 async function submitOrder() {
@@ -745,6 +790,7 @@ async function submitOrder() {
   const btn = document.getElementById('placeOrderBtn');
   btn.disabled = true;
   btn.textContent = 'Sending to Shop...';
+  const isUrgent = document.getElementById('demandSelect').value === 'urgent';
   try {
     const res = await fetch('/api/orders/create', {
       method: 'POST',
@@ -752,6 +798,7 @@ async function submitOrder() {
       body: JSON.stringify({
         usn: currentStudent.usn,
         items: cartItems,
+        is_urgent: isUrgent,
         payment_method: document.getElementById('payMethod').value
       })
     });
@@ -767,6 +814,7 @@ async function submitOrder() {
       return;
     }
     cartItems = [];
+    document.getElementById('demandSelect').value = 'standard';
     renderCart();
     showPortalBanner(`Order Placed! Your Pickup Token is #${String(data.token_num).padStart(2, '0')} (${data.order_id})`, 'ok');
     await refreshStudentState();
@@ -833,16 +881,21 @@ async function refreshStudentState() {
         const finLabel = it.finishing === 'spiral' ? ' • Spiral Binding' : (it.finishing === 'lamination' ? ' • Lamination' : (it.finishing === 'staple' ? ' • Stapled' : ''));
         return `<div style="font-size:0.85rem; color:#334155; margin-top:4px;">📄 <b>${it.filename}</b> (Pages: ${it.page_range}, ${it.color_mode.toUpperCase()}, ${it.copies}x${finLabel})</div>`;
       }).join('');
+      const demandLine = Number(o.demand_fee || 0) > 0
+        ? `<div style="font-size:0.8rem; color:#b45309; font-weight:700; margin-top:4px;">⚡ ${o.demand_note || 'Demand Fee'}: ₹${Number(o.demand_fee).toFixed(2)}</div>`
+        : '';
       return `
         <div class="order-card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="token-badge">Token #${String(o.token_num).padStart(2, '0')}</span>
               <span style="font-weight:700; font-size:0.85rem; color:#64748b;">${o.order_id}</span>
+              ${Number(o.demand_fee || 0) > 0 ? `<span class="urgent-badge">⚡ ON-DEMAND</span>` : ''}
             </div>
             <span class="status-pill st-${o.status}">${o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
           </div>
           ${itemsHtml}
+          ${demandLine}
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:8px;">
             <div style="font-weight:800; color:#0f172a;">Total: ₹${Number(o.grand_total).toFixed(2)} <span style="font-size:0.78rem; color:${o.payment_status==='paid'?'#059669':'#dc2626'};">(${o.payment_status.toUpperCase()})</span></div>
             <div>
