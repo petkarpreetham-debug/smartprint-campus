@@ -17,7 +17,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
-DB_PATH = os.path.join(DATA_DIR, "smartprint_pro_v4.db")
+DB_PATH = os.path.join(DATA_DIR, "smartprint_pro_v5.db")
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -453,6 +453,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
             paid_orders_count = 0
             pending_count = 0
             printing_count = 0
+            history_count = 0
 
             for o in orders:
                 d = dict(o)
@@ -462,6 +463,8 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     pending_count += 1
                 elif d["status"] == "printing":
                     printing_count += 1
+                else:
+                    history_count += 1
 
                 if d["payment_status"] == "paid":
                     upd = d.get("updated_at") or ""
@@ -482,6 +485,7 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                     "stats": {
                         "pending_count": pending_count,
                         "printing_count": printing_count,
+                        "history_count": history_count,
                         "total_unpaid_dues": round(total_unpaid_dues, 2),
                         "paper_stock": int(float(st.get("paper_stock", 2500))),
                     },
@@ -695,7 +699,6 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True, "reset_at": now_str})
 
-        # Shopkeeper: Add / Update Custom Demand Fee on an Order
         if path == "/api/orders/add-demand-fee":
             order_id = (data.get("order_id") or "").strip()
             extra_fee = max(0.0, float(data.get("demand_fee") or 0.0))
@@ -973,6 +976,58 @@ class SmartPrintHandler(http.server.BaseHTTPRequestHandler):
                 conn.close()
             return self.send_json({"ok": True})
 
+        # Shopkeeper: Mark Order Completed -> Removes from Live Print Queue & Moves to Print History
+        if path == "/api/orders/complete":
+            order_id = (data.get("order_id") or "").strip()
+            with DB_LOCK:
+                conn = get_db()
+                ord_row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+                if not ord_row:
+                    conn.close()
+                    return self.send_json({"ok": False, "error": "Order not found"}, 404)
+
+                # If order was still pending (printed manually via browser), deduct paper stock now
+                if ord_row["status"] == "pending":
+                    items = json.loads(ord_row["items_json"] or "[]")
+                    sheets_used = 0
+                    for it in items:
+                        sel_p = int(it.get("selected_pages", 1))
+                        cps = int(it.get("copies", 1))
+                        dup = 1 if it.get("duplex") else 0
+                        sheets_used += ((sel_p + 1) // 2 if dup else sel_p) * cps
+                    st = get_settings_dict(conn)
+                    new_stock = max(0, int(float(st.get("paper_stock", 2500))) - sheets_used)
+                    conn.execute("UPDATE settings SET value = ? WHERE key = 'paper_stock'", (str(new_stock),))
+
+                now_str = now_ist_str()
+                printed_label = ord_row["printed_by"] or "Counter Manual"
+                conn.execute(
+                    "UPDATE print_jobs SET status = 'done' WHERE order_id = ? AND status != 'done'",
+                    (order_id,),
+                )
+                conn.execute(
+                    """UPDATE orders SET status = 'completed', printed_by = ?, updated_at = ?
+                       WHERE order_id = ?""",
+                    (printed_label, now_str, order_id),
+                )
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True})
+
+        # Shopkeeper: Reopen from Print History back to Live Queue if needed
+        if path == "/api/orders/reopen":
+            order_id = (data.get("order_id") or "").strip()
+            with DB_LOCK:
+                conn = get_db()
+                now_str = now_ist_str()
+                conn.execute(
+                    "UPDATE orders SET status = 'pending', updated_at = ? WHERE order_id = ?",
+                    (now_str, order_id),
+                )
+                conn.commit()
+                conn.close()
+            return self.send_json({"ok": True})
+
         if path == "/api/orders/mark-paid":
             order_id = (data.get("order_id") or "").strip()
             with DB_LOCK:
@@ -1131,7 +1186,7 @@ if __name__ == "__main__":
         local_ip = "127.0.0.1"
 
     print("=" * 72)
-    print("  SMARTPRINT PRO V4 IS RUNNING! (Demand Fees • 4-Printer • No .bat)")
+    print("  SMARTPRINT PRO V5 IS RUNNING! (Complete->History • Demand Fees)")
     print(f"  Student / Faculty Portal : http://{local_ip}:{port}/")
     print(f"  Shopkeeper Private Link  : http://{local_ip}:{port}/shopkeeper")
     print("=" * 72)

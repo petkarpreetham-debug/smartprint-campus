@@ -80,6 +80,7 @@
   }
   .btn:hover { opacity: 0.92; }
   .btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
+  .btn-indigo { background: linear-gradient(135deg, #4f46e5, #6366f1); color: #fff; }
   .btn-cyan { background: linear-gradient(135deg, #0284c7, #06b6d4); color: #fff; }
   .btn-amber { background: #d97706; color: #fff; }
   .btn-rose { background: #e11d48; color: #fff; }
@@ -172,9 +173,25 @@
     border-radius: 16px;
     padding: 20px;
   }
+  .toast {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    background: #065f46;
+    border: 1px solid #10b981;
+    color: #ecfdf5;
+    padding: 12px 18px;
+    border-radius: 12px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+    z-index: 9999;
+  }
 </style>
 </head>
 <body>
+
+<div id="toastBox" class="toast hidden"></div>
 
 <div class="topbar">
   <div style="display:flex; align-items:center; gap:12px;">
@@ -226,8 +243,8 @@
   </div>
 
   <div class="nav-tabs">
-    <button class="nav-btn active" id="tQueue" onclick="switchTab('queue')">Live Print Queue</button>
-    <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History</button>
+    <button class="nav-btn active" id="tQueue" onclick="switchTab('queue')">Live Print Queue <span id="badgeQueue">(0)</span></button>
+    <button class="nav-btn" id="tHistory" onclick="switchTab('history')">Print History <span id="badgeHistory">(0)</span></button>
     <button class="nav-btn" id="tDues" onclick="switchTab('dues')">Student Khata Ledger</button>
     <button class="nav-btn" id="tEarnings" onclick="switchTab('earnings')">🔒 Private Earnings & Cash Reset</button>
     <button class="nav-btn" id="tSettings" onclick="switchTab('settings')">4 Printers, Rates & Credentials</button>
@@ -323,6 +340,13 @@ let selectedPrinters = {};
 let settingsLoaded = false;
 let vaultUnlocked = false;
 
+function showToast(msg) {
+  const el = document.getElementById('toastBox');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 3000);
+}
+
 async function shopLogin() {
   const username = document.getElementById('sUser').value.trim();
   const password = document.getElementById('sPass').value.trim();
@@ -403,6 +427,7 @@ async function resetCashCounter(scope) {
     body: JSON.stringify({ scope })
   });
   await loadState();
+  showToast('Cash counter reset to ₹0');
 }
 
 async function loadState() {
@@ -421,6 +446,11 @@ function renderAll() {
   document.getElementById('kPrinting').textContent = st.printing_count;
   document.getElementById('kDues').textContent = `₹${st.total_unpaid_dues.toFixed(0)}`;
   document.getElementById('kStock').textContent = st.paper_stock;
+
+  const qTotal = (st.pending_count || 0) + (st.printing_count || 0);
+  const hTotal = st.history_count || 0;
+  document.getElementById('badgeQueue').textContent = `(${qTotal})`;
+  document.getElementById('badgeHistory').textContent = `(${hTotal})`;
 
   if (stateData.private_earnings) {
     const pe = stateData.private_earnings;
@@ -492,13 +522,14 @@ function renderOrders() {
 
   const listEl = document.getElementById('ordersList');
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="order-row" style="text-align:center; color:var(--muted);">No orders in ${activeTab === 'queue' ? 'Live Queue' : 'History'}.</div>`;
+    listEl.innerHTML = `<div class="order-row" style="text-align:center; color:var(--muted);">No orders in ${activeTab === 'queue' ? 'Live Print Queue' : 'Print History'}.</div>`;
     return;
   }
 
   listEl.innerHTML = filtered.map(o => {
     const chosenPrinter = selectedPrinters[o.order_id] || 'auto';
     const dFee = Number(o.demand_fee || 0);
+    const isActive = (o.status === 'pending' || o.status === 'printing');
     const itemsHtml = (o.items || []).map(it => {
       const finTag = it.finishing === 'spiral'
         ? `<span class="tag tag-spiral">🌀 SPIRAL BINDING</span>`
@@ -542,12 +573,12 @@ function renderOrders() {
 
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px;">
           <div style="font-size:0.82rem; color:var(--muted);">
-            Status: <b style="color:#fff; text-transform:uppercase;">${o.status}</b>
-            ${o.printed_by ? ` • Sent to <b style="color:var(--emerald);">${o.printed_by}</b>` : ''}
+            Status: <b style="color:${o.status==='completed'?'#34d399':'#fff'}; text-transform:uppercase;">${o.status}</b>
+            ${o.printed_by ? ` • Via <b style="color:var(--emerald);">${o.printed_by}</b>` : ''}
             ${o.feedback_rating ? ` • Rating: <b style="color:#fbbf24;">${'★'.repeat(o.feedback_rating)}</b>` : ''}
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            ${o.status !== 'cancelled' ? `
+            ${isActive ? `
               <button class="btn btn-amber" onclick="editDemandFee('${o.order_id}', ${dFee})">+ Demand Fee</button>
             ` : ''}
             ${o.status === 'pending' ? `
@@ -559,6 +590,12 @@ function renderOrders() {
                 <option value="PRINTER-4" ${chosenPrinter==='PRINTER-4'?'selected':''}>Printer 4 (Colour)</option>
               </select>
               <button class="btn btn-emerald" onclick="approveOrder('${o.order_id}')">Approve & Direct Print</button>
+            ` : ''}
+            ${isActive ? `
+              <button class="btn btn-indigo" onclick="completeOrder('${o.order_id}')">✓ Mark Completed → History</button>
+            ` : ''}
+            ${o.status === 'completed' ? `
+              <button class="btn btn-slate" onclick="reopenOrder('${o.order_id}')">↺ Move Back to Queue</button>
             ` : ''}
             ${o.payment_status !== 'paid' && o.status !== 'cancelled' ? `
               <button class="btn btn-cyan" onclick="markPaid('${o.order_id}')">Mark Cash Paid (Clear Dues)</button>
@@ -601,7 +638,8 @@ async function editDemandFee(orderId, currentFee) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ order_id: orderId, demand_fee: val, demand_note: note })
   });
-  loadState();
+  await loadState();
+  showToast('Demand fee updated');
 }
 
 async function approveOrder(orderId) {
@@ -611,7 +649,28 @@ async function approveOrder(orderId) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ order_id: orderId, target_printer })
   });
-  loadState();
+  await loadState();
+  showToast('Sent to printer queue!');
+}
+
+async function completeOrder(orderId) {
+  await fetch('/api/orders/complete', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId })
+  });
+  await loadState();
+  showToast('✓ Completed! Moved from Live Queue to Print History');
+}
+
+async function reopenOrder(orderId) {
+  await fetch('/api/orders/reopen', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ order_id: orderId })
+  });
+  await loadState();
+  showToast('Moved back to Live Print Queue');
 }
 
 async function markPaid(orderId) {
@@ -620,7 +679,8 @@ async function markPaid(orderId) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ order_id: orderId })
   });
-  loadState();
+  await loadState();
+  showToast('Payment recorded & student dues cleared');
 }
 
 async function clearDues(usn) {
@@ -629,7 +689,8 @@ async function clearDues(usn) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ usn })
   });
-  loadState();
+  await loadState();
+  showToast('Student balance cleared');
 }
 
 async function saveSettings() {

@@ -452,7 +452,6 @@
       <div id="uploadedList"></div>
 
       <div id="checkoutArea" class="hidden">
-        <!-- ON-DEMAND / DEMAND FEE OPTION -->
         <div class="demand-banner">
           <div>
             <div style="font-weight:800; color:#92400e; font-size:0.95rem;">⚡ Need Urgent / On-Demand Priority Printing?</div>
@@ -892,7 +891,7 @@ async function refreshStudentState() {
               <span style="font-weight:700; font-size:0.85rem; color:#64748b;">${o.order_id}</span>
               ${Number(o.demand_fee || 0) > 0 ? `<span class="urgent-badge">⚡ ON-DEMAND</span>` : ''}
             </div>
-            <span class="status-pill st-${o.status}">${o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
+            <span class="status-pill st-${o.status}">${o.status === 'completed' ? 'READY / COMPLETED' : o.status}${o.printed_by ? ' • ' + o.printed_by : ''}</span>
           </div>
           ${itemsHtml}
           ${demandLine}

@@ -154,7 +154,7 @@ def run_agent_loop(
                 "/api/print-jobs/complete",
                 {"job_id": jid, "printer_slot": slot},
             )
-            log_fn(f"[{slot}] Completed Job {jid}!")
+            log_fn(f"[{slot}] Completed Job {jid} -> Moved to History!")
 
         except urllib.error.URLError as e:
             log_fn(f"[{slot}] Reconnecting ({e.reason})...")
